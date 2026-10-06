@@ -3,7 +3,7 @@
 // Only the active GM aggregates; every other client forwards its events to that GM.
 
 import { MODULE_ID, settings } from "./settings.mjs";
-import { summarize } from "./summarize.mjs";
+import { summarize, attributeConcentration } from "./summarize.mjs";
 import { pushEncounter, getEntry } from "./history.mjs";
 import { recordCareer } from "./career.mjs";
 import { setTick, broadcastTick } from "./ticker.mjs";
@@ -144,12 +144,13 @@ export function recordEvent(event) {
   }
   if (entry.seen.has(event.id)) return;
   entry.seen.add(event.id);
+  event.recvAt ??= Date.now();
   entry.enc.events.push(event);
   notifyTick();
   schedulePersist();
 }
 
-const EVENT_KINDS = new Set(["attack", "spell", "damage", "heal", "kill", "revive", "save", "condition", "deathSave", "concentrationEnded"]);
+const EVENT_KINDS = new Set(["attack", "spell", "damage", "heal", "kill", "revive", "save", "condition", "deathSave", "concentrationEnded", "concentrationSave"]);
 const MAX_EVENT_CHARS = 20000;
 
 /** Socket entry point: an event forwarded by another client. Checks the shape before recording,
@@ -179,6 +180,7 @@ export async function closeEncounter(combat) {
   enc.endState = captureEndState(combat?.combatants ? combat : null, enc);
   try { enc.difficulty = computeDifficulty(combat?.combatants ? combat : null, enc) ?? undefined; }
   catch (err) { console.error(`${MODULE_ID} | difficulty failed`, err); }
+  attributeConcentration(enc.events);
   enc.summary = summarize(enc, settings.mvpWeights);
 
   const sceneId = enc.sceneId ?? combat?.scene?.id;
@@ -200,7 +202,7 @@ export async function closeEncounter(combat) {
   // The minimum-rounds setting governs only the chat card; history and career keep every fight.
   if (enc.rounds < settings.minRoundsForRecap) return;
   if (settings.writeToJournal) {
-    const html = await renderRecap(enc.summary);
+    const html = await renderRecap(enc.summary, { expanded: true });
     await appendChronicleJournalPage(recordTitle(record), html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
   }
   await postRecap(enc.summary, settings.postRecapTo);
@@ -217,11 +219,11 @@ export function recordTitle(record) {
 
 /** Render the recap card: award settings applied, and for a card players will see, foes' names
  *  hidden when midi-qol's "Hide NPC names" is set. */
-export async function renderRecap(summary, { forPlayers = false } = {}) {
+export async function renderRecap(summary, { forPlayers = false, expanded = false } = {}) {
   let shown = applyAwardConfig(summary);
   if (forPlayers) shown = hideFoeNames(shown);
   return foundry.applications.handlebars.renderTemplate(
-    `modules/${MODULE_ID}/templates/recap-card.hbs`, { summary: shown, ecLabels: awardLabels() });
+    `modules/${MODULE_ID}/templates/recap-card.hbs`, { summary: shown, expanded, ecLabels: awardLabels() });
 }
 
 /** midi-qol's "Hide NPC names" label, if it is active and set. */
@@ -231,17 +233,41 @@ function hiddenNameLabel() {
   return typeof label === "string" && label.trim() ? label.trim() : null;
 }
 
-/** Replace the names of foes (hostile, not player-owned) throughout a summary with midi's label. */
-export function hideFoeNames(summary) {
+/** A name as a player may see it: midi's label in place of anything but a player character's
+ *  name, for records that keep names only (career rivals). */
+export function nameForViewer(name) {
+  if (!name || game.user?.isGM) return name;
   const label = hiddenNameLabel();
-  if (!label || !summary) return summary;
+  if (!label) return name;
+  return game.actors?.some(a => a.hasPlayerOwner && a.name === name) ? name : label;
+}
+
+/** Names to hide from players in a summary: foes (hostile, not player-owned), when midi-qol's
+ *  "Hide NPC names" is set. Null when nothing is hidden. */
+export function hiddenFoes(summary) {
+  const label = hiddenNameLabel();
+  if (!label || !summary) return null;
   const foes = new Set();
   for (const a of summary.perActor ?? []) {
     if (a.disposition !== -1 || !a.name) continue;
     const actor = a.uuid ? fromUuidSync(a.uuid) : null;
     if (!actor?.hasPlayerOwner) foes.add(a.name);
   }
-  if (!foes.size) return summary;
+  return foes.size ? { label, foes } : null;
+}
+
+/** Replace hidden foes' names inside free text (timeline lines), longest name first. */
+export function hideNamesInText(text, hidden) {
+  if (!hidden || typeof text !== "string") return text;
+  const names = [...hidden.foes].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return text.replace(new RegExp(`(?<!\\w)(?:${names.join("|")})(?!\\w)`, "g"), hidden.label);
+}
+
+/** Replace the names of foes (hostile, not player-owned) throughout a summary with midi's label. */
+export function hideFoeNames(summary) {
+  const hidden = hiddenFoes(summary);
+  if (!hidden) return summary;
+  const { label, foes } = hidden;
   const walk = (v) => {
     if (typeof v === "string") return foes.has(v) ? label : v;
     if (Array.isArray(v)) return v.map(walk);
@@ -262,7 +288,7 @@ export async function postRecap(summary, to) {
 
 /** Re-render and re-post a stored encounter (used by the browser). Always shows it to at least the GM. */
 export async function repostFromHistory(id) {
-  const entry = getEntry(id);
+  const entry = await getEntry(id);
   if (!entry) return;
   await postRecap(entry.summary, settings.postRecapTo === "none" ? "gm" : settings.postRecapTo);
 }

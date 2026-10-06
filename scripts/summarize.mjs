@@ -3,6 +3,28 @@
 
 export const DEFAULT_MVP_WEIGHTS = { damage: 1, kill: 25, clutchSave: 15, heal: 0.5 };
 
+const CONCENTRATION_WINDOW_MS = 30000;
+
+/** Credit each broken concentration to whoever damaged the caster. Concentration counts as broken
+ *  when the caster failed a concentration save or was at 0 HP as it ended; the breaker is the source
+ *  of the damage to the caster nearest in time. Times are when the GM received each event (recvAt):
+ *  midi finishes a workflow after its concentration check, so the damage can arrive after the end.
+ *  Mutates the concentrationEnded events. */
+export function attributeConcentration(events) {
+  const near = (a, b) => a.recvAt != null && Math.abs(a.recvAt - b.recvAt) <= CONCENTRATION_WINDOW_MS;
+  for (const end of events) {
+    if (end.kind !== "concentrationEnded" || end.brokenByUuid || end.recvAt == null) continue;
+    const failed = events.some(e => e.kind === "concentrationSave" && e.success === false && e.sourceUuid === end.sourceUuid && near(e, end));
+    if (!failed && !end.downed) continue;
+    const hits = events.filter(e => e.sourceUuid && e.sourceUuid !== end.sourceUuid && near(e, end)
+      && (e.damageByTarget ?? []).some(t => t.uuid === end.sourceUuid && (t.amount ?? 0) > 0));
+    const hit = hits.sort((a, b) => Math.abs(a.recvAt - end.recvAt) - Math.abs(b.recvAt - end.recvAt))[0];
+    if (!hit) continue;
+    Object.assign(end, { brokenByUuid: hit.sourceUuid, brokenByTokenUuid: hit.sourceTokenUuid, brokenByName: hit.sourceName, brokenByDisposition: hit.sourceDisposition });
+  }
+  return events;
+}
+
 /**
  * @param {object} encounter  { rounds, events: ChronicleEvent[], combatants: [...] }
  * @param {object} [weights]   partial override of DEFAULT_MVP_WEIGHTS
@@ -45,7 +67,7 @@ export function summarize(encounter, weights) {
             kills: 0, hits: 0, misses: 0, nat20: 0, nat1: 0, crits: 0, fumbles: 0, maxHit: 0,
             savesMade: 0, savesFailed: 0, conditionsInflicted: 0, score: 0,
             img: undefined, reactions: 0, spellSlots: 0, slotLevels: {}, consumables: 0,
-            deathSuccesses: 0, deathFailures: 0, stabilized: 0, concentrationLost: 0,
+            deathSuccesses: 0, deathFailures: 0, stabilized: 0, concentrationLost: 0, concentrationBroken: 0, lostTo: [],
             dealtTo: {}, takenFrom: {} };
       byActor.set(key, b);
     }
@@ -128,7 +150,14 @@ export function summarize(encounter, weights) {
       if (ev.stabilized) src.stabilized += 1;
     }
 
-    if (ev.kind === "concentrationEnded" && src) src.concentrationLost += 1;
+    if (ev.kind === "concentrationEnded" && src) {
+      src.concentrationLost += 1;
+      if (ev.brokenByUuid) {
+        const breaker = bucket(ev.brokenByUuid, ev.brokenByName, ev.brokenByDisposition, ev.brokenByTokenUuid);
+        if (breaker) breaker.concentrationBroken += 1;
+        if (ev.brokenByName && !src.lostTo.includes(ev.brokenByName)) src.lostTo.push(ev.brokenByName);
+      }
+    }
 
     if (ev.kind === "condition") {
       if (src) src.conditionsInflicted += 1;
@@ -164,6 +193,7 @@ export function summarize(encounter, weights) {
   const ironWill = topOf(pool, "savesMade");
   const doomed = topOf(pool, "savesFailed");
   const crowdControl = topOf(pool, "conditionsInflicted");
+  const spellbreaker = topOf(pool, "concentrationBroken");
 
   const firstKill = killEvents.find(k => !k.unattributed && k.sourceName) ?? null;
   const firstBlood = firstKill ? { name: firstKill.sourceName, targetName: firstKill.targets?.[0]?.name, round: firstKill.round } : null;
@@ -218,10 +248,11 @@ export function summarize(encounter, weights) {
     ironWill: ironWill ? { name: ironWill.name, saves: ironWill.savesMade } : null,
     doomed: doomed ? { name: doomed.name, fails: doomed.savesFailed } : null,
     crowdControl: crowdControl ? { name: crowdControl.name, conditions: crowdControl.conditionsInflicted } : null,
+    spellbreaker: spellbreaker ? { name: spellbreaker.name, count: spellbreaker.concentrationBroken } : null,
     firstBlood, multikill, topDamageType, conditions,
     difficulty: encounter?.difficulty ?? undefined,
     deathSaves: actors.filter(a => a.deathSuccesses || a.deathFailures).map(a => ({ name: a.name, made: a.deathSuccesses, failed: a.deathFailures, stabilized: a.stabilized > 0 })),
-    concentrationLost: actors.filter(a => a.concentrationLost).map(a => ({ name: a.name, count: a.concentrationLost })),
+    concentrationLost: actors.filter(a => a.concentrationLost).map(a => ({ name: a.name, count: a.concentrationLost, brokenBy: a.lostTo })),
     resources: {
       spellSlots: friendly.reduce((n, a) => n + a.spellSlots, 0),
       consumables: friendly.reduce((n, a) => n + a.consumables, 0),
@@ -229,7 +260,7 @@ export function summarize(encounter, weights) {
     },
     perActor: actors.map(a => ({ uuid: a.uuid, key: a.key, name: a.name, disposition: a.disposition, damage: Math.round(a.damage), healing: Math.round(a.healing), damageTaken: Math.round(a.damageTaken), kills: a.kills, hits: a.hits, misses: a.misses, nat20: a.nat20, nat1: a.nat1, crits: a.crits, fumbles: a.fumbles, maxHit: Math.round(a.maxHit), savesMade: a.savesMade, savesFailed: a.savesFailed, conditionsInflicted: a.conditionsInflicted,
       img: a.img, reactions: a.reactions, spellSlots: a.spellSlots, slotLevels: a.slotLevels, consumables: a.consumables,
-      deathSuccesses: a.deathSuccesses, deathFailures: a.deathFailures, concentrationLost: a.concentrationLost,
+      deathSuccesses: a.deathSuccesses, deathFailures: a.deathFailures, concentrationLost: a.concentrationLost, concentrationBroken: a.concentrationBroken,
       dealtTo: a.dealtTo, takenFrom: a.takenFrom, nemesis: topKey(a.takenFrom), favouriteTarget: topKey(a.dealtTo),
       maxHitDetail: a.maxHitDetail })),
     damageChart: damageChart(actors)

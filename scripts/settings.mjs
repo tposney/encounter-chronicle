@@ -106,8 +106,9 @@ export function registerSettings() {
   });
 
   // Persistent history ring buffer (not user-editable).
-  game.settings.register(MODULE_ID, "encounterHistory", {
-    scope: "world", config: false, type: Array, default: []
+  // Collection id of the world compendium holding the encounter history.
+  game.settings.register(MODULE_ID, "historyPack", {
+    scope: "world", config: false, type: String, default: ""
   });
 
   // Timestamp of the last "Previously on…" recap; encounters newer than this are "this session".

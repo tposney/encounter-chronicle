@@ -29,101 +29,6 @@
   </div>
   {{/if}}
 
-  {{#if summary.luckiest}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-dice-d20"></i> {{@root.ecLabels.luckiest}}</span>
-    <span class="ec-award-value">{{summary.luckiest.name}}</span>
-    <span class="ec-award-detail">{{summary.luckiest.nat20}}× {{localize "EC.recap.nat20"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.unluckiest}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-skull"></i> {{@root.ecLabels.unluckiest}}</span>
-    <span class="ec-award-value">{{summary.unluckiest.name}}</span>
-    <span class="ec-award-detail">{{summary.unluckiest.nat1}}× {{localize "EC.recap.nat1"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.whiffer}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-wind"></i> {{@root.ecLabels.whiffer}}</span>
-    <span class="ec-award-value">{{summary.whiffer.name}}</span>
-    <span class="ec-award-detail">{{summary.whiffer.misses}} {{ecPlural summary.whiffer.misses "EC.unit.miss"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.tank}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-shield-halved"></i> {{@root.ecLabels.tank}}</span>
-    <span class="ec-award-value">{{summary.tank.name}}</span>
-    <span class="ec-award-detail">{{summary.tank.damageTaken}} {{localize "EC.recap.damageTaken"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.healer}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-kit-medical"></i> {{@root.ecLabels.healer}}</span>
-    <span class="ec-award-value">{{summary.healer.name}}</span>
-    <span class="ec-award-detail">{{summary.healer.healing}} {{localize "EC.recap.healed"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.ironWill}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-hand-fist"></i> {{@root.ecLabels.ironWill}}</span>
-    <span class="ec-award-value">{{summary.ironWill.name}}</span>
-    <span class="ec-award-detail">{{summary.ironWill.saves}} {{ecPlural summary.ironWill.saves "EC.unit.saveMade"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.doomed}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-heart-crack"></i> {{@root.ecLabels.doomed}}</span>
-    <span class="ec-award-value">{{summary.doomed.name}}</span>
-    <span class="ec-award-detail">{{summary.doomed.fails}} {{ecPlural summary.doomed.fails "EC.unit.saveFailed"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.crowdControl}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-link"></i> {{@root.ecLabels.crowdControl}}</span>
-    <span class="ec-award-value">{{summary.crowdControl.name}}</span>
-    <span class="ec-award-detail">{{summary.crowdControl.conditions}} {{ecPlural summary.crowdControl.conditions "EC.unit.condition"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.firstBlood}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-droplet"></i> {{@root.ecLabels.firstBlood}}</span>
-    <span class="ec-award-value">{{summary.firstBlood.name}}</span>
-    {{#if summary.firstBlood.targetName}}<span class="ec-award-detail">→ {{summary.firstBlood.targetName}}</span>{{/if}}
-  </div>
-  {{/if}}
-
-  {{#if summary.multikill}}
-  <div class="ec-award">
-    <span class="ec-award-label"><i class="fas fa-explosion"></i> {{@root.ecLabels.multikill}}</span>
-    <span class="ec-award-value">{{summary.multikill.name}}</span>
-    <span class="ec-award-detail">{{summary.multikill.count}} {{ecPlural summary.multikill.count "EC.unit.killInRound"}}</span>
-  </div>
-  {{/if}}
-
-  {{#if summary.damageChart.length}}
-  <div class="ec-section ec-chart">
-    <span class="ec-section-label">{{localize "EC.recap.damageChart"}}</span>
-    <ol class="ec-bars">
-      {{#each summary.damageChart}}
-      <li class="ec-bar ec-bar-{{this.side}}">
-        <span class="ec-bar-name">{{#if this.img}}<img class="ec-portrait" src="{{this.img}}" alt="">{{/if}}{{this.name}}</span>
-        <span class="ec-bar-track"><span class="ec-bar-fill" style="width: {{this.pct}}%"></span></span>
-        <span class="ec-bar-value">{{this.damage}}</span>
-      </li>
-      {{/each}}
-    </ol>
-  </div>
-  {{/if}}
-
   {{#if summary.kills.length}}
   <div class="ec-section">
     <span class="ec-section-label">{{localize "EC.recap.killingBlows"}}</span>
@@ -135,31 +40,137 @@
   </div>
   {{/if}}
 
-  {{#if summary.deathSaves.length}}
-  <div class="ec-section ec-deathsaves">
-    <span class="ec-section-label">{{localize "EC.recap.deathSaves"}}</span>
-    <span class="ec-conditions-list">{{#each summary.deathSaves}}{{this.name}} {{this.made}}✓ {{this.failed}}✗{{#if this.stabilized}} ({{localize "EC.recap.stabilized"}}){{/if}}{{#unless @last}} · {{/unless}}{{/each}}</span>
-  </div>
-  {{/if}}
+  <details class="ec-more"{{#if expanded}} open{{/if}}>
+    <summary>{{localize "EC.recap.more"}}</summary>
+    {{#if summary.luckiest}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-dice-d20"></i> {{@root.ecLabels.luckiest}}</span>
+      <span class="ec-award-value">{{summary.luckiest.name}}</span>
+      <span class="ec-award-detail">{{summary.luckiest.nat20}}× {{localize "EC.recap.nat20"}}</span>
+    </div>
+    {{/if}}
 
-  {{#if summary.concentrationLost.length}}
-  <div class="ec-section">
-    <span class="ec-section-label">{{localize "EC.recap.concentrationLost"}}</span>
-    <span class="ec-conditions-list">{{#each summary.concentrationLost}}{{this.name}}{{#if (gt this.count 1)}} ×{{this.count}}{{/if}}{{#unless @last}} · {{/unless}}{{/each}}</span>
-  </div>
-  {{/if}}
+    {{#if summary.unluckiest}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-skull"></i> {{@root.ecLabels.unluckiest}}</span>
+      <span class="ec-award-value">{{summary.unluckiest.name}}</span>
+      <span class="ec-award-detail">{{summary.unluckiest.nat1}}× {{localize "EC.recap.nat1"}}</span>
+    </div>
+    {{/if}}
 
-  {{#if summary.conditions.length}}
-  <div class="ec-section ec-conditions">
-    <span class="ec-section-label">{{localize "EC.recap.conditions"}}</span>
-    <span class="ec-conditions-list">{{#each summary.conditions}}{{this.label}} ×{{this.count}}{{#unless @last}} · {{/unless}}{{/each}}</span>
-  </div>
-  {{/if}}
+    {{#if summary.whiffer}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-wind"></i> {{@root.ecLabels.whiffer}}</span>
+      <span class="ec-award-value">{{summary.whiffer.name}}</span>
+      <span class="ec-award-detail">{{summary.whiffer.misses}} {{ecPlural summary.whiffer.misses "EC.unit.miss"}}</span>
+    </div>
+    {{/if}}
 
-  <footer class="ec-footer">
-    {{localize "EC.recap.partyDamage"}}: {{summary.partyDamage}} · {{localize "EC.recap.enemyDamage"}}: {{summary.enemyDamage}}{{#if summary.topDamageType}} · {{localize "EC.recap.topType"}}: {{summary.topDamageType.type}} ({{summary.topDamageType.value}}){{/if}}
-    {{#if summary.resources}}{{#if (or summary.resources.spellSlots summary.resources.consumables summary.resources.reactions)}}
-    <div class="ec-resources">{{localize "EC.recap.resources"}}: {{summary.resources.spellSlots}} {{ecPlural summary.resources.spellSlots "EC.unit.spellSlot"}} · {{summary.resources.consumables}} {{ecPlural summary.resources.consumables "EC.unit.consumable"}} · {{summary.resources.reactions}} {{ecPlural summary.resources.reactions "EC.unit.reaction"}}</div>
-    {{/if}}{{/if}}
-  </footer>
+    {{#if summary.tank}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-shield-halved"></i> {{@root.ecLabels.tank}}</span>
+      <span class="ec-award-value">{{summary.tank.name}}</span>
+      <span class="ec-award-detail">{{summary.tank.damageTaken}} {{localize "EC.recap.damageTaken"}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.healer}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-kit-medical"></i> {{@root.ecLabels.healer}}</span>
+      <span class="ec-award-value">{{summary.healer.name}}</span>
+      <span class="ec-award-detail">{{summary.healer.healing}} {{localize "EC.recap.healed"}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.ironWill}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-hand-fist"></i> {{@root.ecLabels.ironWill}}</span>
+      <span class="ec-award-value">{{summary.ironWill.name}}</span>
+      <span class="ec-award-detail">{{summary.ironWill.saves}} {{ecPlural summary.ironWill.saves "EC.unit.saveMade"}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.doomed}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-heart-crack"></i> {{@root.ecLabels.doomed}}</span>
+      <span class="ec-award-value">{{summary.doomed.name}}</span>
+      <span class="ec-award-detail">{{summary.doomed.fails}} {{ecPlural summary.doomed.fails "EC.unit.saveFailed"}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.crowdControl}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-link"></i> {{@root.ecLabels.crowdControl}}</span>
+      <span class="ec-award-value">{{summary.crowdControl.name}}</span>
+      <span class="ec-award-detail">{{summary.crowdControl.conditions}} {{ecPlural summary.crowdControl.conditions "EC.unit.condition"}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.spellbreaker}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-wand-sparkles"></i> {{@root.ecLabels.spellbreaker}}</span>
+      <span class="ec-award-value">{{summary.spellbreaker.name}}</span>
+      <span class="ec-award-detail">{{summary.spellbreaker.count}} {{ecPlural summary.spellbreaker.count "EC.unit.concentrationBroken"}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.firstBlood}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-droplet"></i> {{@root.ecLabels.firstBlood}}</span>
+      <span class="ec-award-value">{{summary.firstBlood.name}}</span>
+      {{#if summary.firstBlood.targetName}}<span class="ec-award-detail">→ {{summary.firstBlood.targetName}}</span>{{/if}}
+    </div>
+    {{/if}}
+
+    {{#if summary.multikill}}
+    <div class="ec-award">
+      <span class="ec-award-label"><i class="fas fa-explosion"></i> {{@root.ecLabels.multikill}}</span>
+      <span class="ec-award-value">{{summary.multikill.name}}</span>
+      <span class="ec-award-detail">{{summary.multikill.count}} {{ecPlural summary.multikill.count "EC.unit.killInRound"}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.damageChart.length}}
+    <div class="ec-section ec-chart">
+      <span class="ec-section-label">{{localize "EC.recap.damageChart"}}</span>
+      <ol class="ec-bars">
+        {{#each summary.damageChart}}
+        <li class="ec-bar ec-bar-{{this.side}}">
+          <span class="ec-bar-name">{{#if this.img}}<img class="ec-portrait" src="{{this.img}}" alt="">{{/if}}{{this.name}}</span>
+          <span class="ec-bar-track"><span class="ec-bar-fill" style="width: {{this.pct}}%"></span></span>
+          <span class="ec-bar-value">{{this.damage}}</span>
+        </li>
+        {{/each}}
+      </ol>
+    </div>
+    {{/if}}
+
+    {{#if summary.deathSaves.length}}
+    <div class="ec-section ec-deathsaves">
+      <span class="ec-section-label">{{localize "EC.recap.deathSaves"}}</span>
+      <span class="ec-conditions-list">{{#each summary.deathSaves}}{{this.name}} {{this.made}}✓ {{this.failed}}✗{{#if this.stabilized}} ({{localize "EC.recap.stabilized"}}){{/if}}{{#unless @last}} · {{/unless}}{{/each}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.concentrationLost.length}}
+    <div class="ec-section">
+      <span class="ec-section-label">{{localize "EC.recap.concentrationLost"}}</span>
+      <span class="ec-conditions-list">{{#each summary.concentrationLost}}{{this.name}}{{#if (gt this.count 1)}} ×{{this.count}}{{/if}}{{#if this.brokenBy.length}} ({{localize "EC.recap.brokenBy"}} {{#each this.brokenBy}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}){{/if}}{{#unless @last}} · {{/unless}}{{/each}}</span>
+    </div>
+    {{/if}}
+
+    {{#if summary.conditions.length}}
+    <div class="ec-section ec-conditions">
+      <span class="ec-section-label">{{localize "EC.recap.conditions"}}</span>
+      <span class="ec-conditions-list">{{#each summary.conditions}}{{this.label}} ×{{this.count}}{{#unless @last}} · {{/unless}}{{/each}}</span>
+    </div>
+    {{/if}}
+
+    <footer class="ec-footer">
+      {{localize "EC.recap.partyDamage"}}: {{summary.partyDamage}} · {{localize "EC.recap.enemyDamage"}}: {{summary.enemyDamage}}{{#if summary.topDamageType}} · {{localize "EC.recap.topType"}}: {{summary.topDamageType.type}} ({{summary.topDamageType.value}}){{/if}}
+      {{#if summary.resources}}{{#if (or summary.resources.spellSlots summary.resources.consumables summary.resources.reactions)}}
+      <div class="ec-resources">{{localize "EC.recap.resources"}}: {{summary.resources.spellSlots}} {{ecPlural summary.resources.spellSlots "EC.unit.spellSlot"}} · {{summary.resources.consumables}} {{ecPlural summary.resources.consumables "EC.unit.consumable"}} · {{summary.resources.reactions}} {{ecPlural summary.resources.reactions "EC.unit.reaction"}}</div>
+      {{/if}}{{/if}}
+    </footer>
+  </details>
 </div>

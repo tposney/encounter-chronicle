@@ -41,7 +41,7 @@ test("death saves and lost concentration are listed per combatant", () => {
     { kind: "concentrationEnded", ...PC }
   ] });
   assert.deepEqual(s.deathSaves, [{ name: "Aria", made: 1, failed: 1, stabilized: true }]);
-  assert.deepEqual(s.concentrationLost, [{ name: "Aria", count: 2 }]);
+  assert.deepEqual(s.concentrationLost, [{ name: "Aria", count: 2, brokenBy: [] }]);
 });
 
 test("whiffer and doomed go to the most misses and failed saves", () => {
@@ -71,4 +71,33 @@ test("difficulty compares foe XP with the party's budget", async () => {
   assert.equal(computeDifficulty(combat(100), {}).rating, "trivial");
   assert.equal(computeDifficulty(combat(900), {}).rating, "high");
   assert.equal(computeDifficulty({ combatants: combat(50).combatants.slice(0, 2) }, {}), null);
+});
+
+test("broken concentration is credited to the nearest damage after a failed save", async () => {
+  const { attributeConcentration } = await import("../scripts/summarize.mjs");
+  const caster = { sourceUuid: "Actor.mage", sourceName: "Mage", sourceDisposition: -1 };
+  const events = [
+    hit(PC, caster, 4, { recvAt: 1000 }),
+    hit({ sourceUuid: "Actor.pc2", sourceName: "Bran", sourceDisposition: 1 }, caster, 8, { recvAt: 50000 }),
+    { kind: "concentrationSave", ...caster, success: false, recvAt: 50500 },
+    { kind: "concentrationEnded", ...caster, itemName: "Hold Person", recvAt: 51000 },
+    { kind: "concentrationEnded", ...caster, itemName: "Bless", recvAt: 200000 }   // dropped later: not broken
+  ];
+  attributeConcentration(events);
+  assert.equal(events[3].brokenByName, "Bran");
+  assert.equal(events[4].brokenByName, undefined);
+  const s = summarize({ events });
+  assert.deepEqual(s.spellbreaker, { name: "Bran", count: 1 });
+  assert.deepEqual(s.concentrationLost, [{ name: "Mage", count: 2, brokenBy: ["Bran"] }]);
+});
+
+test("a caster at 0 HP loses concentration to whoever dropped them, even without a save", async () => {
+  const { attributeConcentration } = await import("../scripts/summarize.mjs");
+  const caster = { sourceUuid: "Actor.mage", sourceName: "Mage", sourceDisposition: -1 };
+  const events = [
+    { kind: "concentrationEnded", ...caster, downed: true, recvAt: 1000 },
+    hit(PC, caster, 20, { recvAt: 1800 })   // midi's workflow completes after concentration ends
+  ];
+  attributeConcentration(events);
+  assert.equal(events[0].brokenByName, "Aria");
 });

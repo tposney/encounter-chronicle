@@ -71,7 +71,11 @@ export function describeEvent(e) {
       if (e.stabilized) return `${who} made a death save and stabilised.`;
       return `${who} ${e.success ? "made" : "failed"} a death save${e.nat1 ? " (a natural 1, two failures)" : ""}.`;
     case "concentrationEnded":
-      return `${who}'s concentration on ${e.itemName || "a spell"} ended.`;
+      return e.brokenByName
+        ? `${e.brokenByName} broke ${who}'s concentration on ${e.itemName || "a spell"}.`
+        : `${who}'s concentration on ${e.itemName || "a spell"} ended.`;
+    case "concentrationSave":
+      return e.success === false ? `${who} failed a concentration save.` : null;
     default:
       return null;
   }
@@ -417,7 +421,7 @@ export function narrativeBrief(entry, note) {
  */
 export async function regenerateNarrative(recordId, { tone, note } = {}) {
   if (!game.user?.isGM) return null;
-  const entry = getEntry(recordId);
+  const entry = await getEntry(recordId);
   if (!entry) throw new Error(`No stored encounter ${recordId}`);
 
   const brief = narrativeBrief(entry, note);

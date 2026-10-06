@@ -90,7 +90,7 @@
 .ec-career-app .ec-empty { opacity: 0.7; text-align: center; padding: 20px; }
 
 /* Single-character career detail card */
-.ec-career-app .ec-detail { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 8px; }
+.ec-career-app .ec-detail { display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 8px; flex: 1; min-height: 0; }
 .ec-career-app .ec-detail-head { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--color-border-light-tertiary, #c9c7b8); }
 .ec-career-app .ec-detail-portrait { width: 56px; height: 56px; flex: 0 0 auto; border: none; border-radius: 6px; object-fit: cover; box-shadow: 0 0 4px rgba(0,0,0,0.3); }
 .ec-career-app .ec-detail-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -181,3 +181,6 @@
 .ec-awards-app .ec-awards-table i { width: 1.2em; opacity: 0.75; }
 .ec-awards-app .form-footer { display: flex; justify-content: flex-end; gap: 6px; padding-top: 8px; }
 .ec-awards-app .form-footer button { flex: 0 0 auto; width: auto; }
+.encounter-chronicle-recap .ec-more { margin-top: 6px; }
+.encounter-chronicle-recap .ec-more > summary { cursor: pointer; font-size: var(--font-size-12, 12px); opacity: 0.8; }
+.encounter-chronicle-recap .ec-more[open] > summary { margin-bottom: 4px; }

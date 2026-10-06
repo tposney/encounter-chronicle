@@ -208,5 +208,11 @@
   "EC.session.highlight.luckiest": "Luckiest",
   "EC.session.highlight.toughest": "Toughest fight",
   "EC.session.highlight.fallen": "Fallen",
-  "EC.browser.round": "Round {round}"
+  "EC.browser.round": "Round {round}",
+  "EC.recap.more": "Details",
+  "EC.recap.spellbreaker": "Spellbreaker",
+  "EC.recap.brokenBy": "broken by",
+  "EC.unit.concentrationBroken.one": "concentration broken",
+  "EC.unit.concentrationBroken.other": "concentrations broken",
+  "EC.career.concentrationBroken": "Concentrations broken"
 }

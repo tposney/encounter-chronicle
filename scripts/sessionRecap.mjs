@@ -86,7 +86,7 @@ async function postChat(html) {
 export async function generateSessionRecap({ since, advance = true, plain = false } = {}) {
   if (!game.user?.isGM) return;
   const from = since ?? (game.settings.get(MODULE_ID, MARKER) ?? 0);
-  const records = getHistory().filter(r => (r.timestamp ?? 0) > from);
+  const records = (await getHistory()).filter(r => (r.timestamp ?? 0) > from);
   if (!records.length) { ui.notifications?.info(game.i18n.localize("EC.session.none")); return; }
 
   let html;

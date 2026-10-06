@@ -44,10 +44,14 @@
         {{#if detail.favouriteTarget}}<li><strong>{{localize "EC.career.favouriteTarget"}}:</strong> {{detail.favouriteTarget}} ({{detail.favouriteDamage}} {{localize "EC.recap.dmg"}})</li>{{/if}}
         <li><strong>{{localize "EC.career.deathSaves"}}:</strong> {{#if detail.deathSuccesses}}{{detail.deathSuccesses}}{{else}}0{{/if}}✓ / {{#if detail.deathFailures}}{{detail.deathFailures}}{{else}}0{{/if}}✗</li>
         <li><strong>{{localize "EC.career.resources"}}:</strong> {{#if detail.spellSlots}}{{detail.spellSlots}}{{else}}0{{/if}} {{ecPlural detail.spellSlots "EC.unit.spellSlot"}} · {{#if detail.consumables}}{{detail.consumables}}{{else}}0{{/if}} {{ecPlural detail.consumables "EC.unit.consumable"}} · {{#if detail.reactions}}{{detail.reactions}}{{else}}0{{/if}} {{ecPlural detail.reactions "EC.unit.reaction"}}</li>
+        {{#if detail.concentrationBroken}}<li><strong>{{localize "EC.career.concentrationBroken"}}:</strong> {{detail.concentrationBroken}}</li>{{/if}}
         {{#if detail.concentrationLost}}<li><strong>{{localize "EC.career.concentrationLost"}}:</strong> {{detail.concentrationLost}}</li>{{/if}}
       </ul>
     </section>
   </div>
+  <footer class="ec-career-footer">
+    <button type="button" data-action="openHistory"><i class="fas fa-scroll"></i> {{localize "EC.browser.title"}}</button>
+  </footer>
   {{else}}
   <p class="ec-empty">{{localize "EC.career.empty"}}</p>
   {{/if}}
@@ -91,6 +95,7 @@
     </table>
   </div>
   <footer class="ec-career-footer">
+    <button type="button" data-action="openHistory"><i class="fas fa-scroll"></i> {{localize "EC.browser.title"}}</button>
     <button type="button" data-action="exportCsv"><i class="fas fa-file-csv"></i> {{localize "EC.export.csv"}}</button>
     {{#if isGM}}<button type="button" data-action="resetAll"><i class="fas fa-trash"></i> {{localize "EC.career.resetAll"}}</button>{{/if}}
   </footer>

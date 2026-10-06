@@ -168,11 +168,15 @@ export function savesFromWorkflow(workflow) {
  *  (reaction / bonus action), cover, concentration, flanking, etc., which are not "crowd control". */
 export function eventFromCondition(effect) {
   const conditionTypes = CONFIG.DND5E?.conditionTypes ?? {};
-  const statuses = [...(effect?.statuses ?? [])];
-  const id = statuses.find(s => !SKIP_STATUSES.has(s) && conditionTypes[s]);
+  const implies = (s) => conditionTypes[s]?.statuses ?? [];
+  const all = [...(effect?.statuses ?? [])];
+  // The effect's own condition, not one it implies (Unconscious carries Incapacitated).
+  const id = all.find(s => conditionTypes[s] && !SKIP_STATUSES.has(s) && !all.some(o => implies(o).includes(s)));
   if (!id) return null;
   const target = effect.parent;
   if (!(target instanceof Actor)) return null;
+  // Already implied by a condition the target has from another effect.
+  if ([...(target.statuses ?? [])].some(o => o !== id && !effect.statuses.has(o) && implies(o).includes(id))) return null;
   const combat = combatFor(target);
   if (!combat) return null;
   const cfg = CONFIG.statusEffects?.find(c => c.id === id);
@@ -325,7 +329,30 @@ export function eventFromConcentrationEnded(effect) {
   return {
     id: foundry.utils.randomID(), ts: now(), ...combatMarker(combat), kind: "concentrationEnded",
     sourceUuid: actor.uuid, sourceTokenUuid: actor.token?.uuid, sourceName: actor.token?.name ?? actor.name, sourceDisposition: dispositionOf(actor),
-    itemName: itemData.data?.name ?? actor.items?.get(itemData.id)?.name ?? effect.name
+    itemName: itemData.data?.name ?? actor.items?.get(itemData.id)?.name ?? effect.name,
+    downed: (Number(actor.system?.attributes?.hp?.value) || 0) <= 0 || undefined
+  };
+}
+
+/** midi-qol's concentration check: a save on a temporary item, which it rolls through dnd5e's
+ *  concentration roll (captured from dnd5e.rollConcentrationV2). */
+export function isMidiConcentrationCheck(workflow) {
+  return workflow?.item?.system?.identifier === "concentration-check-midi-qol";
+}
+
+/** A concentration saving throw, on whichever client rolled it; a failure lets the end of the
+ *  concentration be credited to whoever caused the damage. */
+export function eventFromConcentrationSave(rolls, details = {}) {
+  const actor = details.subject;
+  const roll = rolls?.[0];
+  if (!(actor instanceof Actor) || !roll) return null;
+  const combat = combatFor(actor);
+  if (!combat) return null;
+  const target = roll.options?.target;
+  return {
+    id: foundry.utils.randomID(), ts: now(), ...combatMarker(combat), kind: "concentrationSave",
+    sourceUuid: actor.uuid, sourceTokenUuid: actor.token?.uuid, sourceName: actor.token?.name ?? actor.name, sourceDisposition: dispositionOf(actor),
+    success: target == null ? undefined : (roll.total ?? 0) >= target
   };
 }
 

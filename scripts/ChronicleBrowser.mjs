@@ -4,7 +4,7 @@
 
 import { MODULE_ID, settings } from "./settings.mjs";
 import { getHistory, getEntry, removeEntry, clearHistory } from "./history.mjs";
-import { repostFromHistory } from "./aggregator.mjs";
+import { repostFromHistory, hiddenFoes, hideFoeNames, hideNamesInText } from "./aggregator.mjs";
 import { CareerSheet } from "./CareerSheet.mjs";
 import { generateSessionRecap } from "./sessionRecap.mjs";
 import { regenerateNarrative, systemPrompt, narrativeBrief, estimateRequest, aiConfigured } from "./ai.mjs";
@@ -41,14 +41,21 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
 
   async _prepareContext(options) {
     const ctx = await super._prepareContext(options);
-    ctx.entries = getHistory().reverse().map(e => ({
-      ...e,
-      summary: applyAwardConfig(e.summary),
-      when: e.timestamp ? new Date(e.timestamp).toLocaleString() : "",
-      killCount: e.summary?.kills?.length ?? 0
-    }));
+    const isGM = !!game.user?.isGM;
+    ctx.entries = (await getHistory()).reverse().map(e => {
+      const entry = { ...e, summary: applyAwardConfig(e.summary), when: e.timestamp ? new Date(e.timestamp).toLocaleString() : "", killCount: e.summary?.kills?.length ?? 0 };
+      // Players get the read-only view, with foes' names hidden when midi-qol hides them.
+      const hidden = isGM ? null : hiddenFoes(entry.summary);
+      if (hidden) {
+        entry.summary = hideFoeNames(entry.summary);
+        entry.timeline = (entry.timeline ?? []).map(r => ({ ...r, lines: r.lines.map(l => hideNamesInText(l, hidden)) }));
+        entry.narrative = null;
+      }
+      return entry;
+    });
     ctx.ecLabels = awardLabels();
-    ctx.canNarrate = !!game.user?.isGM;
+    ctx.isGM = isGM;
+    ctx.canNarrate = isGM;
     return ctx;
   }
 
@@ -64,7 +71,7 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
   static async #onNarrate(event, target) {
     if (this.#narrating) return;                       // one at a time; the call takes seconds
     const entryId = target.dataset.entryId;
-    const entry = getEntry(entryId);
+    const entry = await getEntry(entryId);
     if (!entry) return;
     if (!aiConfigured()) { ui.notifications?.warn(game.i18n.localize("EC.ai.notConfigured")); return; }
     const choice = await ChronicleBrowser.#askNarrateOptions(entry);
@@ -125,11 +132,11 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
     this.render();
   }
 
-  static #onExportMarkdown() {
-    download(historyMarkdown(), "text/markdown", "encounter-chronicle");
+  static async #onExportMarkdown() {
+    download(await historyMarkdown(), "text/markdown", "encounter-chronicle");
   }
 
-  static #onExportCsv() {
-    download(historyCsv(), "text/csv", "encounter-chronicle");
+  static async #onExportCsv() {
+    download(await historyCsv(), "text/csv", "encounter-chronicle");
   }
 }

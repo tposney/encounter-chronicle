@@ -45,6 +45,7 @@ export async function recordCareer(summary, encounterId, { sceneName } = {}) {
       deathSuccesses: (prev.deathSuccesses ?? 0) + (row.deathSuccesses ?? 0),
       deathFailures: (prev.deathFailures ?? 0) + (row.deathFailures ?? 0),
       concentrationLost: (prev.concentrationLost ?? 0) + (row.concentrationLost ?? 0),
+      concentrationBroken: (prev.concentrationBroken ?? 0) + (row.concentrationBroken ?? 0),
       dealtTo: mergeTally(prev.dealtTo, row.dealtTo),
       takenFrom: mergeTally(prev.takenFrom, row.takenFrom),
       biggestHit: Math.max(prev.biggestHit ?? 0, row.maxHit ?? 0),
@@ -59,7 +60,7 @@ export async function recordCareer(summary, encounterId, { sceneName } = {}) {
 }
 
 const SUMMED = ["damage", "damageTaken", "healing", "kills", "hits", "misses", "nat20", "nat1", "crits", "fumbles", "savesMade", "savesFailed", "conditionsInflicted",
-  "reactions", "spellSlots", "consumables", "deathSuccesses", "deathFailures", "concentrationLost"];
+  "reactions", "spellSlots", "consumables", "deathSuccesses", "deathFailures", "concentrationLost", "concentrationBroken"];
 const MAP_LIMIT = 12;
 
 /** Add one encounter's name -> damage map into a running one, keeping the largest entries. */

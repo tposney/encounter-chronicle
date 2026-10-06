@@ -2,7 +2,7 @@
 // via socketlib, opens/closes encounters on combat boundaries, posts the recap.
 
 import { MODULE_ID, registerSettings, settings } from "./settings.mjs";
-import { eventFromWorkflow, killsFromWorkflow, revivesFromWorkflow, savesFromWorkflow, eventFromApplyDamage, eventFromDeath, eventFromRevive, eventFromCondition, eventFromDeathSave, eventFromConcentrationEnded } from "./capture.mjs";
+import { eventFromWorkflow, killsFromWorkflow, revivesFromWorkflow, savesFromWorkflow, eventFromApplyDamage, eventFromDeath, eventFromRevive, eventFromCondition, eventFromDeathSave, eventFromConcentrationEnded, eventFromConcentrationSave, isMidiConcentrationCheck } from "./capture.mjs";
 import { isActiveGM, openEncounter, closeEncounter, markRound, recordEvent, recordRemoteEvent, recoverOrOpen, flushActiveToLocalStorage } from "./aggregator.mjs";
 import { ChronicleBrowser } from "./ChronicleBrowser.mjs";
 import { CareerSheet } from "./CareerSheet.mjs";
@@ -115,6 +115,7 @@ Hooks.once("socketlib.ready", () => {
 Hooks.on("midi-qol.RollComplete", (workflow) => {
   if (!settings.enabled) return;
   try {
+    if (isMidiConcentrationCheck(workflow)) return;
     emit(eventFromWorkflow(workflow));
     for (const kill of killsFromWorkflow(workflow)) emit(kill);
     for (const revive of revivesFromWorkflow(workflow)) emit(revive);
@@ -135,6 +136,13 @@ Hooks.on("dnd5e.rollDeathSaveV2", (rolls, details) => {
   if (!settings.enabled) return;
   try { emit(eventFromDeathSave(rolls, details)); }
   catch (err) { console.error(`${MODULE_ID} | death save capture failed`, err); }
+});
+
+// --- Concentration saves, on whichever client rolled them. ---
+Hooks.on("dnd5e.rollConcentrationV2", (rolls, details) => {
+  if (!settings.enabled) return;
+  try { emit(eventFromConcentrationSave(rolls, details)); }
+  catch (err) { console.error(`${MODULE_ID} | concentration save capture failed`, err); }
 });
 
 // --- Concentration ending during combat (its effect deleted). ---

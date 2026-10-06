@@ -3,6 +3,8 @@
 import { MODULE_ID } from "./settings.mjs";
 import { getPartyCareers, resetActorCareer, resetAllCareers } from "./career.mjs";
 import { careersCsv, download, topKey } from "./export.mjs";
+import { nameForViewer } from "./aggregator.mjs";
+import { ChronicleBrowser } from "./ChronicleBrowser.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -30,7 +32,8 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     actions: {
       resetOne: CareerSheet.#onResetOne,
       resetAll: CareerSheet.#onResetAll,
-      exportCsv: CareerSheet.#onExportCsv
+      exportCsv: CareerSheet.#onExportCsv,
+      openHistory: CareerSheet.#onOpenHistory
     }
   };
 
@@ -69,9 +72,11 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       firstSeenLabel: date(c.firstSeen),
       lastSeenLabel: date(c.lastSeen),
       // Story so far: who hurt this character most, who it hurt most, and its best hit.
-      nemesis: topKey(c.takenFrom), nemesisDamage: c.takenFrom?.[topKey(c.takenFrom)],
-      favouriteTarget: topKey(c.dealtTo), favouriteDamage: c.dealtTo?.[topKey(c.dealtTo)],
-      bestHit: c.biggestHitDetail ? { ...c.biggestHitDetail, whenLabel: date(c.biggestHitDetail.when) } : null
+      nemesis: nameForViewer(topKey(c.takenFrom)), nemesisDamage: c.takenFrom?.[topKey(c.takenFrom)],
+      favouriteTarget: nameForViewer(topKey(c.dealtTo)), favouriteDamage: c.dealtTo?.[topKey(c.dealtTo)],
+      bestHit: c.biggestHitDetail
+        ? { ...c.biggestHitDetail, targetName: nameForViewer(c.biggestHitDetail.targetName), whenLabel: date(c.biggestHitDetail.when) }
+        : null
     };
   }
 
@@ -83,6 +88,10 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       content: `<p>${game.i18n.format("EC.career.resetOneConfirm", { name })}</p>`
     });
     if (ok) { await resetActorCareer(actorId); this.render(); }
+  }
+
+  static #onOpenHistory() {
+    new ChronicleBrowser().render(true);
   }
 
   static #onExportCsv() {

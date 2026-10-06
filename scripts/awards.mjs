@@ -16,6 +16,7 @@ export const AWARDS = [
   { key: "ironWill", label: "EC.recap.ironWill", icon: "fa-hand-fist" },
   { key: "doomed", label: "EC.recap.doomed", icon: "fa-heart-crack" },
   { key: "crowdControl", label: "EC.recap.crowdControl", icon: "fa-link" },
+  { key: "spellbreaker", label: "EC.recap.spellbreaker", icon: "fa-wand-sparkles" },
   { key: "firstBlood", label: "EC.recap.firstBlood", icon: "fa-droplet" },
   { key: "multikill", label: "EC.recap.multikill", icon: "fa-explosion" }
 ];

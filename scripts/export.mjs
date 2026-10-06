@@ -4,6 +4,7 @@
 import { getHistory } from "./history.mjs";
 import { getPartyCareers } from "./career.mjs";
 import { awardLabels, applyAwardConfig, AWARDS } from "./awards.mjs";
+import { nameForViewer } from "./aggregator.mjs";
 
 const stamp = () => new Date().toISOString().slice(0, 10);
 const when = (ts) => (ts ? new Date(ts).toLocaleString() : "");
@@ -15,10 +16,10 @@ function csvCell(v) {
 const csv = (rows) => rows.map(r => r.map(csvCell).join(",")).join("\n") + "\n";
 
 /** The whole history as Markdown: one section per encounter with awards, kills, narrative and timeline. */
-export function historyMarkdown() {
+export async function historyMarkdown() {
   const labels = awardLabels();
   const out = [`# ${game.i18n.localize("EC.browser.title")}`, ""];
-  for (const rec of getHistory().reverse()) {
+  for (const rec of (await getHistory()).reverse()) {
     const s = applyAwardConfig(rec.summary ?? {});
     out.push(`## ${rec.sceneName || game.i18n.localize("EC.recap.encounter")} — ${when(rec.timestamp)}`, "");
     const facts = [`${game.i18n.localize("EC.recap.rounds")}: ${s.rounds ?? "?"}`];
@@ -48,12 +49,12 @@ export function historyMarkdown() {
 }
 
 /** One CSV row per combatant per encounter. */
-export function historyCsv() {
-  const rows = [["date", "scene", "rounds", "difficulty", "combatant", "damage", "damageTaken", "healing", "kills", "hits", "misses", "nat20", "nat1", "savesMade", "savesFailed", "spellSlots", "consumables", "reactions"]];
-  for (const rec of getHistory()) {
+export async function historyCsv() {
+  const rows = [["date", "scene", "rounds", "difficulty", "combatant", "damage", "damageTaken", "healing", "kills", "hits", "misses", "nat20", "nat1", "savesMade", "savesFailed", "spellSlots", "consumables", "reactions", "concentrationLost", "concentrationBroken"]];
+  for (const rec of await getHistory()) {
     const s = rec.summary ?? {};
     for (const a of s.perActor ?? []) {
-      rows.push([when(rec.timestamp), rec.sceneName ?? "", s.rounds ?? "", s.difficulty?.rating ?? "", a.name, a.damage, a.damageTaken, a.healing, a.kills, a.hits, a.misses, a.nat20, a.nat1, a.savesMade, a.savesFailed, a.spellSlots ?? 0, a.consumables ?? 0, a.reactions ?? 0]);
+      rows.push([when(rec.timestamp), rec.sceneName ?? "", s.rounds ?? "", s.difficulty?.rating ?? "", a.name, a.damage, a.damageTaken, a.healing, a.kills, a.hits, a.misses, a.nat20, a.nat1, a.savesMade, a.savesFailed, a.spellSlots ?? 0, a.consumables ?? 0, a.reactions ?? 0, a.concentrationLost ?? 0, a.concentrationBroken ?? 0]);
     }
   }
   return csv(rows);
@@ -61,9 +62,9 @@ export function historyCsv() {
 
 /** One CSV row per player character's career. */
 export function careersCsv() {
-  const keys = ["encounters", "rounds", "damageDealt", "damageTaken", "healingDone", "kills", "biggestHit", "hits", "misses", "nat20", "nat1", "crits", "fumbles", "savesMade", "savesFailed", "conditionsInflicted", "deathSuccesses", "deathFailures", "reactions", "spellSlots", "consumables"];
+  const keys = ["encounters", "rounds", "damageDealt", "damageTaken", "healingDone", "kills", "biggestHit", "hits", "misses", "nat20", "nat1", "crits", "fumbles", "savesMade", "savesFailed", "conditionsInflicted", "deathSuccesses", "deathFailures", "reactions", "spellSlots", "consumables", "concentrationLost", "concentrationBroken"];
   const rows = [["name", ...keys, "nemesis", "favouriteTarget"]];
-  for (const c of getPartyCareers()) rows.push([c.name, ...keys.map(k => c[k] ?? 0), topKey(c.takenFrom) ?? "", topKey(c.dealtTo) ?? ""]);
+  for (const c of getPartyCareers()) rows.push([c.name, ...keys.map(k => c[k] ?? 0), nameForViewer(topKey(c.takenFrom)) ?? "", nameForViewer(topKey(c.dealtTo)) ?? ""]);
   return csv(rows);
 }
 

@@ -13,12 +13,14 @@
           {{#if @root.canNarrate}}
           <a data-action="narrate" data-entry-id="{{this.id}}" data-tooltip="{{#if this.narrative}}{{localize 'EC.browser.regenerate'}}{{else}}{{localize 'EC.browser.narrate'}}{{/if}}"><i class="fas fa-feather"></i></a>
           {{/if}}
+          {{#if @root.isGM}}
           <a data-action="repost" data-entry-id="{{this.id}}" data-tooltip="{{localize 'EC.browser.repost'}}"><i class="fas fa-comment-dots"></i></a>
           <a data-action="delete" data-entry-id="{{this.id}}" data-tooltip="{{localize 'EC.browser.delete'}}"><i class="fas fa-trash"></i></a>
+          {{/if}}
         </span>
       </header>
       <div class="ec-entry-detail">
-        {{> "modules/encounter-chronicle/templates/recap-card.hbs" summary=this.summary}}
+        {{> "modules/encounter-chronicle/templates/recap-card.hbs" summary=this.summary expanded=true}}
         {{#if this.narrative}}<div class="ec-narrative"><i class="fas fa-feather"></i> {{this.narrative}}</div>{{/if}}
         {{#if this.timeline.length}}
         <details class="ec-timeline">
@@ -36,11 +38,13 @@
     {{/each}}
   </ol>
   <footer class="ec-browser-footer">
-    <button type="button" data-action="sessionRecap"><i class="fas fa-book-open"></i> {{localize "EC.session.button"}}</button>
+    {{#if isGM}}<button type="button" data-action="sessionRecap"><i class="fas fa-book-open"></i> {{localize "EC.session.button"}}</button>{{/if}}
     <button type="button" data-action="openCareer"><i class="fas fa-medal"></i> {{localize "EC.career.title"}}</button>
+    {{#if isGM}}
     <button type="button" data-action="exportMarkdown" data-tooltip="{{localize 'EC.export.markdownTip'}}"><i class="fas fa-file-lines"></i> {{localize "EC.export.markdown"}}</button>
     <button type="button" data-action="exportCsv" data-tooltip="{{localize 'EC.export.csvTip'}}"><i class="fas fa-file-csv"></i> {{localize "EC.export.csv"}}</button>
     <button type="button" data-action="clearAll"><i class="fas fa-trash"></i> {{localize "EC.browser.clearAll"}}</button>
+    {{/if}}
   </footer>
   {{else}}
   <p class="ec-empty">{{localize "EC.browser.empty"}}</p>
