@@ -35,6 +35,18 @@
         <div class="ec-tile"><span class="ec-tile-value">{{detail.conditionsInflicted}}</span><span class="ec-tile-label">{{localize "EC.career.conditions"}}</span></div>
       </div>
     </section>
+
+    <section class="ec-stat-group ec-story">
+      <h3><i class="fas fa-book-open"></i> {{localize "EC.career.story"}}</h3>
+      <ul class="ec-story-list">
+        {{#if detail.bestHit}}<li><strong>{{localize "EC.career.bestHit"}}:</strong> {{detail.bestHit.value}}{{#if detail.bestHit.itemName}} · {{detail.bestHit.itemName}}{{/if}}{{#if detail.bestHit.targetName}} → {{detail.bestHit.targetName}}{{/if}}{{#if detail.bestHit.sceneName}} ({{detail.bestHit.sceneName}}{{#if detail.bestHit.whenLabel}}, {{detail.bestHit.whenLabel}}{{/if}}){{/if}}</li>{{/if}}
+        {{#if detail.nemesis}}<li><strong>{{localize "EC.career.nemesis"}}:</strong> {{detail.nemesis}} ({{detail.nemesisDamage}} {{localize "EC.recap.dmg"}})</li>{{/if}}
+        {{#if detail.favouriteTarget}}<li><strong>{{localize "EC.career.favouriteTarget"}}:</strong> {{detail.favouriteTarget}} ({{detail.favouriteDamage}} {{localize "EC.recap.dmg"}})</li>{{/if}}
+        <li><strong>{{localize "EC.career.deathSaves"}}:</strong> {{#if detail.deathSuccesses}}{{detail.deathSuccesses}}{{else}}0{{/if}}✓ / {{#if detail.deathFailures}}{{detail.deathFailures}}{{else}}0{{/if}}✗</li>
+        <li><strong>{{localize "EC.career.resources"}}:</strong> {{#if detail.spellSlots}}{{detail.spellSlots}}{{else}}0{{/if}} {{ecPlural detail.spellSlots "EC.unit.spellSlot"}} · {{#if detail.consumables}}{{detail.consumables}}{{else}}0{{/if}} {{ecPlural detail.consumables "EC.unit.consumable"}} · {{#if detail.reactions}}{{detail.reactions}}{{else}}0{{/if}} {{ecPlural detail.reactions "EC.unit.reaction"}}</li>
+        {{#if detail.concentrationLost}}<li><strong>{{localize "EC.career.concentrationLost"}}:</strong> {{detail.concentrationLost}}</li>{{/if}}
+      </ul>
+    </section>
   </div>
   {{else}}
   <p class="ec-empty">{{localize "EC.career.empty"}}</p>
@@ -78,11 +90,10 @@
       </tbody>
     </table>
   </div>
-  {{#if isGM}}
   <footer class="ec-career-footer">
-    <button type="button" data-action="resetAll"><i class="fas fa-trash"></i> {{localize "EC.career.resetAll"}}</button>
+    <button type="button" data-action="exportCsv"><i class="fas fa-file-csv"></i> {{localize "EC.export.csv"}}</button>
+    {{#if isGM}}<button type="button" data-action="resetAll"><i class="fas fa-trash"></i> {{localize "EC.career.resetAll"}}</button>{{/if}}
   </footer>
-  {{/if}}
   {{else}}
   <p class="ec-empty">{{localize "EC.career.empty"}}</p>
   {{/if}}

@@ -125,6 +125,11 @@ export function eventFromWorkflow(workflow) {
     fumble: !!workflow.isFumble,
     d20: typeof workflow.diceRoll === "number" ? workflow.diceRoll : undefined,
     cpr: !!workflow.item?.flags?.["chris-premades"],   // automated by Chris's Premades
+    sourceImg: workflow.actor?.img,
+    reaction: workflow.activity?.activation?.type === "reaction" || undefined,
+    // Resources spent: a levelled spell uses a slot of the cast level; a consumable is used up.
+    spellSlot: (workflow.item?.type === "spell" && Number(workflow.spellLevel) > 0) ? Number(workflow.spellLevel) : undefined,
+    consumable: workflow.item?.type === "consumable" || undefined,
     totalDamage: totalApplied,         // signed; negative = healing
     maxSingleHit: maxSingle,           // largest single-target hit (for "biggest hit")
     damageByType: damageByType(workflow.rawDamageDetail),
@@ -288,6 +293,42 @@ export function eventFromApplyDamage(actor, amount) {
   };
 }
 
+/** A death saving throw (dnd5e.rollDeathSaveV2). Success is a d20 total of 10 or more; a natural 20
+ *  brings the creature back to 1 HP, three successes stabilise it. */
+export function eventFromDeathSave(rolls, details) {
+  const actor = details?.subject;
+  const roll = rolls?.[0];
+  if (!actor || !roll) return null;
+  const combat = combatFor(actor);
+  if (!combat) return null;
+  const d20 = roll.d20?.total ?? roll.dice?.[0]?.total;
+  const updates = details.updates ?? {};
+  const successes = foundry.utils.getProperty(updates, "system.attributes.death.success");
+  return {
+    id: foundry.utils.randomID(), ts: now(), ...combatMarker(combat), kind: "deathSave",
+    sourceUuid: actor.uuid, sourceTokenUuid: actor.token?.uuid, sourceName: actor.token?.name ?? actor.name, sourceDisposition: dispositionOf(actor),
+    d20, success: (roll.total ?? 0) >= (roll.options?.target ?? 10),
+    nat20: d20 === 20, nat1: d20 === 1,
+    stabilized: Number(successes) >= 3 || undefined,
+    revived: d20 === 20 || Number(foundry.utils.getProperty(updates, "system.attributes.hp.value")) > 0 || undefined
+  };
+}
+
+/** Concentration ending during combat (the concentration effect deleted) — broken by damage, dropped,
+ *  or ended by the duration; the log can't tell which, so it records only that it ended. */
+export function eventFromConcentrationEnded(effect) {
+  const actor = effect?.parent;
+  if (!(actor instanceof Actor) || !effect.statuses?.has(CONFIG.specialStatusEffects?.CONCENTRATING ?? "concentrating")) return null;
+  const combat = combatFor(actor);
+  if (!combat) return null;
+  const itemData = effect.getFlag?.("dnd5e", "item") ?? {};
+  return {
+    id: foundry.utils.randomID(), ts: now(), ...combatMarker(combat), kind: "concentrationEnded",
+    sourceUuid: actor.uuid, sourceTokenUuid: actor.token?.uuid, sourceName: actor.token?.name ?? actor.name, sourceDisposition: dispositionOf(actor),
+    itemName: itemData.data?.name ?? actor.items?.get(itemData.id)?.name ?? effect.name
+  };
+}
+
 /** Final state of every combatant at combat end. This is what settles whether a character who was
  *  dropped to 0 actually died: the drop is an event, the outcome is a state. Read from the combat's
  *  own combatant list, falling back to the encounter's roster when the combat is already gone. */
@@ -317,4 +358,37 @@ export function captureEndState(combat, enc) {
     if (actor instanceof Actor) add(actor, actor.token ?? actor.prototypeToken);
   }
   return out;
+}
+
+/** Encounter difficulty from dnd5e's own data: the foes' XP (system.details.xp.value, derived from
+ *  CR) against the party's XP budget (CONFIG.DND5E.ENCOUNTER_DIFFICULTY per character level, as
+ *  [low, moderate, high]). Party members are the friendly player characters in the fight. */
+export function computeDifficulty(combat, enc) {
+  const table = CONFIG.DND5E?.ENCOUNTER_DIFFICULTY;
+  if (!table) return null;
+  const actors = new Map();
+  for (const c of combat?.combatants ?? []) if (c.actor) actors.set(c.actor.uuid, { actor: c.actor, disposition: c.token?.disposition });
+  for (const c of enc?.combatants ?? []) {
+    if (!c.uuid || actors.has(c.uuid)) continue;
+    const actor = fromUuidSync(c.uuid);
+    if (actor instanceof Actor) actors.set(c.uuid, { actor, disposition: c.disposition });
+  }
+  let xp = 0, foes = 0;
+  const budget = [0, 0, 0];
+  let partySize = 0;
+  for (const { actor, disposition } of actors.values()) {
+    if (disposition === -1 && actor.type === "npc") {
+      xp += Number(actor.system?.details?.xp?.value) || 0;
+      foes += 1;
+    } else if (disposition === 1 && actor.type === "character") {
+      const row = table[Number(actor.system?.details?.level) || 0];
+      if (!row) continue;
+      row.forEach((v, i) => { budget[i] += Number(v) || 0; });
+      partySize += 1;
+    }
+  }
+  if (!foes || !partySize) return null;
+  const [low, moderate, high] = budget;
+  const rating = xp >= high ? "high" : xp >= moderate ? "moderate" : xp >= low ? "low" : "trivial";
+  return { xp, foes, partySize, budget: { low, moderate, high }, rating };
 }

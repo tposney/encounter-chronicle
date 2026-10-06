@@ -1,0 +1,21 @@
+<div class="ec-awards-config">
+  <p class="hint">{{localize "EC.awards.hint"}}</p>
+  <table class="ec-awards-table">
+    <thead>
+      <tr><th>{{localize "EC.awards.show"}}</th><th>{{localize "EC.awards.award"}}</th><th>{{localize "EC.awards.rename"}}</th></tr>
+    </thead>
+    <tbody>
+      {{#each awards}}
+      <tr>
+        <td><input type="checkbox" name="{{this.key}}.enabled" {{checked this.enabled}}></td>
+        <td><i class="fas {{this.icon}}"></i> {{this.defaultLabel}}</td>
+        <td><input type="text" name="{{this.key}}.label" value="{{this.label}}" placeholder="{{this.defaultLabel}}"></td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+  <footer class="form-footer">
+    <button type="button" data-action="reset"><i class="fas fa-rotate-left"></i> {{localize "EC.awards.reset"}}</button>
+    <button type="submit"><i class="fas fa-save"></i> {{localize "EC.awards.save"}}</button>
+  </footer>
+</div>

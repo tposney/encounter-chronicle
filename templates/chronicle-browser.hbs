@@ -20,6 +20,17 @@
       <div class="ec-entry-detail">
         {{> "modules/encounter-chronicle/templates/recap-card.hbs" summary=this.summary}}
         {{#if this.narrative}}<div class="ec-narrative"><i class="fas fa-feather"></i> {{this.narrative}}</div>{{/if}}
+        {{#if this.timeline.length}}
+        <details class="ec-timeline">
+          <summary><i class="fas fa-list-ol"></i> {{localize "EC.browser.timeline"}}</summary>
+          {{#each this.timeline}}
+          <div class="ec-timeline-round">
+            <span class="ec-timeline-label">{{localize "EC.browser.round" round=this.round}}</span>
+            <ul>{{#each this.lines}}<li>{{this}}</li>{{/each}}</ul>
+          </div>
+          {{/each}}
+        </details>
+        {{/if}}
       </div>
     </li>
     {{/each}}
@@ -27,6 +38,8 @@
   <footer class="ec-browser-footer">
     <button type="button" data-action="sessionRecap"><i class="fas fa-book-open"></i> {{localize "EC.session.button"}}</button>
     <button type="button" data-action="openCareer"><i class="fas fa-medal"></i> {{localize "EC.career.title"}}</button>
+    <button type="button" data-action="exportMarkdown" data-tooltip="{{localize 'EC.export.markdownTip'}}"><i class="fas fa-file-lines"></i> {{localize "EC.export.markdown"}}</button>
+    <button type="button" data-action="exportCsv" data-tooltip="{{localize 'EC.export.csvTip'}}"><i class="fas fa-file-csv"></i> {{localize "EC.export.csv"}}</button>
     <button type="button" data-action="clearAll"><i class="fas fa-trash"></i> {{localize "EC.browser.clearAll"}}</button>
   </footer>
   {{else}}

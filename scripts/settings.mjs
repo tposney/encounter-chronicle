@@ -81,6 +81,10 @@ export function registerSettings() {
     name: "EC.settings.aiEndpoint.name", hint: "EC.settings.aiEndpoint.hint",
     scope: "world", config: true, type: String, default: ""
   });
+  game.settings.register(MODULE_ID, "aiFallbackModel", {
+    name: "EC.settings.aiFallbackModel.name", hint: "EC.settings.aiFallbackModel.hint",
+    scope: "world", config: true, type: String, default: ""
+  });
   // API key is per-user (client scope) so it is never synced to players.
   game.settings.register(MODULE_ID, "aiApiKey", {
     name: "EC.settings.aiApiKey.name", hint: "EC.settings.aiApiKey.hint",
@@ -94,6 +98,11 @@ export function registerSettings() {
   game.settings.register(MODULE_ID, "aiLength", {
     name: "EC.settings.aiLength.name", hint: "EC.settings.aiLength.hint",
     scope: "world", config: true, type: Number, default: 150, range: { min: 60, max: 400, step: 10 }
+  });
+
+  // Award on/off and renames, edited through the Awards settings menu.
+  game.settings.register(MODULE_ID, "awards", {
+    scope: "world", config: false, type: Object, default: {}
   });
 
   // Persistent history ring buffer (not user-editable).
@@ -124,6 +133,7 @@ export const settings = {
   get aiNarrative() { return game.settings.get(MODULE_ID, "aiNarrative"); },
   get aiProvider() { return game.settings.get(MODULE_ID, "aiProvider"); },
   get aiModel() { return game.settings.get(MODULE_ID, "aiModel"); },
+  get aiFallbackModel() { return game.settings.get(MODULE_ID, "aiFallbackModel"); },
   get aiEndpoint() { return game.settings.get(MODULE_ID, "aiEndpoint"); },
   get aiApiKey() { return game.settings.get(MODULE_ID, "aiApiKey"); },
   get aiTone() { return game.settings.get(MODULE_ID, "aiTone"); },

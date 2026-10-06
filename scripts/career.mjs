@@ -12,7 +12,7 @@ export function getCareer(actor) {
 
 /** Fold one encounter's per-actor results into each player-owned actor's career flag (GM only).
  *  Idempotent per encounter: re-folding the same encounter id is a no-op. */
-export async function recordCareer(summary, encounterId) {
+export async function recordCareer(summary, encounterId, { sceneName } = {}) {
   if (!game.user?.isGM) return;
   const rounds = summary?.rounds ?? 0;
   const now = Date.now();
@@ -39,7 +39,18 @@ export async function recordCareer(summary, encounterId) {
       savesMade: (prev.savesMade ?? 0) + (row.savesMade ?? 0),
       savesFailed: (prev.savesFailed ?? 0) + (row.savesFailed ?? 0),
       conditionsInflicted: (prev.conditionsInflicted ?? 0) + (row.conditionsInflicted ?? 0),
+      reactions: (prev.reactions ?? 0) + (row.reactions ?? 0),
+      spellSlots: (prev.spellSlots ?? 0) + (row.spellSlots ?? 0),
+      consumables: (prev.consumables ?? 0) + (row.consumables ?? 0),
+      deathSuccesses: (prev.deathSuccesses ?? 0) + (row.deathSuccesses ?? 0),
+      deathFailures: (prev.deathFailures ?? 0) + (row.deathFailures ?? 0),
+      concentrationLost: (prev.concentrationLost ?? 0) + (row.concentrationLost ?? 0),
+      dealtTo: mergeTally(prev.dealtTo, row.dealtTo),
+      takenFrom: mergeTally(prev.takenFrom, row.takenFrom),
       biggestHit: Math.max(prev.biggestHit ?? 0, row.maxHit ?? 0),
+      biggestHitDetail: (row.maxHit ?? 0) > (prev.biggestHit ?? 0) && row.maxHitDetail
+        ? { ...row.maxHitDetail, sceneName, when: now }
+        : (prev.biggestHitDetail ?? null),
       firstSeen: prev.firstSeen ?? now,
       lastSeen: now,
       lastEncounterId: encounterId
@@ -47,7 +58,16 @@ export async function recordCareer(summary, encounterId) {
   }
 }
 
-const SUMMED = ["damage", "damageTaken", "healing", "kills", "hits", "misses", "nat20", "nat1", "crits", "fumbles", "savesMade", "savesFailed", "conditionsInflicted"];
+const SUMMED = ["damage", "damageTaken", "healing", "kills", "hits", "misses", "nat20", "nat1", "crits", "fumbles", "savesMade", "savesFailed", "conditionsInflicted",
+  "reactions", "spellSlots", "consumables", "deathSuccesses", "deathFailures", "concentrationLost"];
+const MAP_LIMIT = 12;
+
+/** Add one encounter's name -> damage map into a running one, keeping the largest entries. */
+function mergeTally(prev, next) {
+  const out = { ...(prev ?? {}) };
+  for (const [name, n] of Object.entries(next ?? {})) out[name] = (out[name] ?? 0) + (Number(n) || 0);
+  return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]).slice(0, MAP_LIMIT));
+}
 
 /** One row per actor: an actor with several tokens in the fight has a row per token in the summary. */
 function rowsByActor(perActor) {
@@ -57,7 +77,9 @@ function rowsByActor(perActor) {
     const prev = byUuid.get(row.uuid);
     if (!prev) { byUuid.set(row.uuid, { ...row }); continue; }
     for (const k of SUMMED) prev[k] = (prev[k] ?? 0) + (row[k] ?? 0);
-    prev.maxHit = Math.max(prev.maxHit ?? 0, row.maxHit ?? 0);
+    if ((row.maxHit ?? 0) > (prev.maxHit ?? 0)) { prev.maxHit = row.maxHit; prev.maxHitDetail = row.maxHitDetail; }
+    prev.dealtTo = mergeTally(prev.dealtTo, row.dealtTo);
+    prev.takenFrom = mergeTally(prev.takenFrom, row.takenFrom);
   }
   return [...byUuid.values()];
 }

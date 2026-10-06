@@ -69,7 +69,8 @@
 .ec-browser-app .ec-entry-actions a:hover { opacity: 1; }
 .ec-browser-app .ec-entry-detail { display: none; padding: 4px 8px 8px; }
 .ec-browser-app .ec-history-entry.expanded .ec-entry-detail { display: block; }
-.ec-browser-app .ec-browser-footer { padding-top: 6px; text-align: right; flex: 0 0 auto; }
+.ec-browser-app .ec-browser-footer { padding-top: 6px; flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.ec-browser-app .ec-browser-footer button { flex: 0 0 auto; width: auto; white-space: nowrap; }
 .ec-browser-app .ec-empty { opacity: 0.7; text-align: center; padding: 20px; }
 
 /* --- CareerSheet (Phase 3) --- */
@@ -84,7 +85,8 @@
 .ec-career-app .ec-career-table tbody tr:nth-child(even) { background: rgba(0,0,0,0.04); }
 .ec-career-app .ec-col-name { text-align: left; }
 .ec-career-app .ec-col-name img { vertical-align: middle; border: none; border-radius: 3px; margin-right: 6px; object-fit: cover; }
-.ec-career-app .ec-career-footer { padding-top: 6px; text-align: right; flex: 0 0 auto; }
+.ec-career-app .ec-career-footer { padding-top: 6px; flex: 0 0 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.ec-career-app .ec-career-footer button { flex: 0 0 auto; width: auto; white-space: nowrap; }
 .ec-career-app .ec-empty { opacity: 0.7; text-align: center; padding: 20px; }
 
 /* Single-character career detail card */
@@ -143,3 +145,39 @@
 .ec-journal-narrative p { margin: 0 0 0.75em; line-height: 1.6; }
 .ec-journal-narrative hr { margin: 1em 0 0.6em; opacity: 0.4; }
 .ec-journal-narrative .ec-journal-facts { opacity: 0.75; font-size: 0.9em; margin: 0; }
+
+/* Difficulty, portraits, damage chart */
+.encounter-chronicle-recap .ec-difficulty { display: flex; align-items: center; gap: 6px; margin: 4px 0; padding: 2px 6px; border-radius: 3px; font-weight: bold; font-size: var(--font-size-12, 12px); background: rgba(0,0,0,0.05); }
+.encounter-chronicle-recap .ec-difficulty-detail { margin-left: auto; font-weight: normal; opacity: 0.75; }
+.encounter-chronicle-recap .ec-difficulty-low { border-left: 3px solid #4a8a3a; }
+.encounter-chronicle-recap .ec-difficulty-moderate { border-left: 3px solid #c08a1e; }
+.encounter-chronicle-recap .ec-difficulty-high { border-left: 3px solid #b40205; }
+.encounter-chronicle-recap .ec-difficulty-trivial { border-left: 3px solid #888; opacity: 0.8; }
+.encounter-chronicle-recap .ec-portrait { display: inline-block; width: 18px; height: 18px; border: none; border-radius: 3px; object-fit: cover; vertical-align: middle; margin-right: 4px; }
+.encounter-chronicle-recap .ec-bars { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--font-size-11, 11px); }
+.encounter-chronicle-recap .ec-bar { display: grid; grid-template-columns: minmax(0, 40%) 1fr auto; align-items: center; gap: 4px; }
+.encounter-chronicle-recap .ec-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.encounter-chronicle-recap .ec-bar-track { height: 8px; background: rgba(0,0,0,0.08); border-radius: 2px; overflow: hidden; }
+.encounter-chronicle-recap .ec-bar-fill { display: block; height: 100%; background: #3a6ea5; }
+.encounter-chronicle-recap .ec-bar-enemy .ec-bar-fill { background: #b40205; }
+.encounter-chronicle-recap .ec-bar-value { min-width: 2em; text-align: right; }
+.encounter-chronicle-recap .ec-resources { margin-top: 2px; }
+
+/* Browser timeline */
+.ec-browser-app .ec-narrative { margin-top: 6px; font-style: italic; }
+.ec-browser-app .ec-timeline { margin-top: 6px; font-size: var(--font-size-12, 12px); }
+.ec-browser-app .ec-timeline summary { cursor: pointer; font-weight: bold; }
+.ec-browser-app .ec-timeline-label { display: block; margin-top: 4px; font-weight: bold; opacity: 0.8; }
+.ec-browser-app .ec-timeline ul { margin: 0; padding-left: 18px; }
+.ec-browser-app .ec-busy { pointer-events: none; opacity: 0.4; }
+
+/* Career highlights */
+.ec-career-app .ec-story-list { margin: 0; padding-left: 18px; font-size: var(--font-size-12, 12px); display: flex; flex-direction: column; gap: 2px; }
+
+/* Awards config */
+.ec-awards-app .ec-awards-table { width: 100%; border-collapse: collapse; }
+.ec-awards-app .ec-awards-table th, .ec-awards-app .ec-awards-table td { padding: 2px 4px; text-align: left; }
+.ec-awards-app .ec-awards-table td:first-child, .ec-awards-app .ec-awards-table th:first-child { text-align: center; width: 3em; }
+.ec-awards-app .ec-awards-table i { width: 1.2em; opacity: 0.75; }
+.ec-awards-app .form-footer { display: flex; justify-content: flex-end; gap: 6px; padding-top: 8px; }
+.ec-awards-app .form-footer button { flex: 0 0 auto; width: auto; }

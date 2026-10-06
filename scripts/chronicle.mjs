@@ -2,7 +2,7 @@
 // via socketlib, opens/closes encounters on combat boundaries, posts the recap.
 
 import { MODULE_ID, registerSettings, settings } from "./settings.mjs";
-import { eventFromWorkflow, killsFromWorkflow, revivesFromWorkflow, savesFromWorkflow, eventFromApplyDamage, eventFromDeath, eventFromRevive, eventFromCondition } from "./capture.mjs";
+import { eventFromWorkflow, killsFromWorkflow, revivesFromWorkflow, savesFromWorkflow, eventFromApplyDamage, eventFromDeath, eventFromRevive, eventFromCondition, eventFromDeathSave, eventFromConcentrationEnded } from "./capture.mjs";
 import { isActiveGM, openEncounter, closeEncounter, markRound, recordEvent, recordRemoteEvent, recoverOrOpen, flushActiveToLocalStorage } from "./aggregator.mjs";
 import { ChronicleBrowser } from "./ChronicleBrowser.mjs";
 import { CareerSheet } from "./CareerSheet.mjs";
@@ -10,6 +10,7 @@ import { LiveTicker } from "./LiveTicker.mjs";
 import { setTick, setBroadcaster } from "./ticker.mjs";
 import { generateSessionRecap, resetSessionMarker } from "./sessionRecap.mjs";
 import { regenerateNarrative } from "./ai.mjs";
+import { AwardsConfig } from "./awards.mjs";
 
 let socket = null;
 let ticker = null;
@@ -56,6 +57,14 @@ Hooks.once("init", () => {
     hint: "EC.settings.browser.hint",
     icon: "fas fa-scroll",
     type: ChronicleBrowser,
+    restricted: true
+  });
+  game.settings.registerMenu(MODULE_ID, "awards", {
+    name: "EC.settings.awards.name",
+    label: "EC.settings.awards.label",
+    hint: "EC.settings.awards.hint",
+    icon: "fas fa-trophy",
+    type: AwardsConfig,
     restricted: true
   });
   game.settings.registerMenu(MODULE_ID, "career", {
@@ -119,6 +128,20 @@ Hooks.on("createActiveEffect", (effect) => {
   if (!effect?.statuses?.size) return;
   try { emit(eventFromCondition(effect)); }
   catch (err) { console.error(`${MODULE_ID} | condition capture failed`, err); }
+});
+
+// --- Death saves, on whichever client rolled them. ---
+Hooks.on("dnd5e.rollDeathSaveV2", (rolls, details) => {
+  if (!settings.enabled) return;
+  try { emit(eventFromDeathSave(rolls, details)); }
+  catch (err) { console.error(`${MODULE_ID} | death save capture failed`, err); }
+});
+
+// --- Concentration ending during combat (its effect deleted). ---
+Hooks.on("deleteActiveEffect", (effect) => {
+  if (!settings.enabled || !isActiveGM()) return;
+  try { emit(eventFromConcentrationEnded(effect)); }
+  catch (err) { console.error(`${MODULE_ID} | concentration capture failed`, err); }
 });
 
 // --- Out-of-band damage/healing (manual, region, macro). midi-qol fires this hook for its own

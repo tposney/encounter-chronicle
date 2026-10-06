@@ -2,6 +2,7 @@
 
 import { MODULE_ID } from "./settings.mjs";
 import { getPartyCareers, resetActorCareer, resetAllCareers } from "./career.mjs";
+import { careersCsv, download, topKey } from "./export.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -28,7 +29,8 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
     position: { width: 895, height: 520 },
     actions: {
       resetOne: CareerSheet.#onResetOne,
-      resetAll: CareerSheet.#onResetAll
+      resetAll: CareerSheet.#onResetAll,
+      exportCsv: CareerSheet.#onExportCsv
     }
   };
 
@@ -65,7 +67,11 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       avgDamage: avg(c.damageDealt),
       avgTaken: avg(c.damageTaken),
       firstSeenLabel: date(c.firstSeen),
-      lastSeenLabel: date(c.lastSeen)
+      lastSeenLabel: date(c.lastSeen),
+      // Story so far: who hurt this character most, who it hurt most, and its best hit.
+      nemesis: topKey(c.takenFrom), nemesisDamage: c.takenFrom?.[topKey(c.takenFrom)],
+      favouriteTarget: topKey(c.dealtTo), favouriteDamage: c.dealtTo?.[topKey(c.dealtTo)],
+      bestHit: c.biggestHitDetail ? { ...c.biggestHitDetail, whenLabel: date(c.biggestHitDetail.when) } : null
     };
   }
 
@@ -77,6 +83,10 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
       content: `<p>${game.i18n.format("EC.career.resetOneConfirm", { name })}</p>`
     });
     if (ok) { await resetActorCareer(actorId); this.render(); }
+  }
+
+  static #onExportCsv() {
+    download(careersCsv(), "text/csv", "encounter-chronicle-careers");
   }
 
   static async #onResetAll() {

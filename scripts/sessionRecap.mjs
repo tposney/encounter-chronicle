@@ -35,9 +35,44 @@ function systemPrompt() {
   return `You are a Dungeon Master opening the next session with a "Previously on…" recap. Weave the following encounters, in order, into one cohesive ${tone} narrative of about ${len} words. Use the characters' names and carry the momentum and stakes across the fights. Do not invent events beyond what is given. Past tense, third person. Output only the prose.`;
 }
 
+const RATING_ORDER = { trivial: 0, low: 1, moderate: 2, high: 3 };
+
+/** The best moments across a set of encounters, as label/text pairs. Pure data from the summaries. */
+export function buildHighlights(records) {
+  const out = [];
+  const esc = foundry.utils.escapeHTML;
+  let big = null, toughest = null;
+  const kills = {}, mvps = {}, nat20s = {};
+  const losses = [];
+  for (const r of records) {
+    const s = r.summary ?? {};
+    if (s.biggestHit?.value && (!big || s.biggestHit.value > big.hit.value)) big = { hit: s.biggestHit, scene: r.sceneName };
+    for (const k of s.kills ?? []) if (!k.unattributed && k.sourceName) kills[k.sourceName] = (kills[k.sourceName] ?? 0) + 1;
+    if (s.mvp?.name) mvps[s.mvp.name] = (mvps[s.mvp.name] ?? 0) + 1;
+    for (const a of s.perActor ?? []) if (a.nat20 && a.disposition === 1) nat20s[a.name] = (nat20s[a.name] ?? 0) + a.nat20;
+    for (const n of s.partyLosses ?? []) losses.push(n);
+    const weight = (RATING_ORDER[s.difficulty?.rating] ?? -1) * 100 + (s.rounds ?? 0);
+    if (!toughest || weight > toughest.weight) toughest = { weight, record: r, s };
+  }
+  const top = (m) => Object.entries(m).sort((a, b) => b[1] - a[1])[0];
+  const L = (k) => game.i18n.localize(`EC.session.highlight.${k}`);
+  if (big) out.push([L("biggestHit"), `${big.hit.value} — ${esc(big.hit.sourceName ?? "")}${big.hit.itemName ? ` (${esc(big.hit.itemName)})` : ""}${big.hit.targetName ? ` → ${esc(big.hit.targetName)}` : ""}${big.scene ? `, ${esc(big.scene)}` : ""}`]);
+  const tk = top(kills); if (tk) out.push([L("mostKills"), `${esc(tk[0])} (${tk[1]})`]);
+  const tm = top(mvps); if (tm) out.push([L("mostMvps"), `${esc(tm[0])} (${tm[1]})`]);
+  const tn = top(nat20s); if (tn) out.push([L("luckiest"), `${esc(tn[0])} (${tn[1]}× nat 20)`]);
+  if (toughest && records.length > 1) {
+    const d = toughest.s.difficulty;
+    out.push([L("toughest"), `${esc(toughest.record.sceneName || game.i18n.localize("EC.recap.encounter"))} — ${toughest.s.rounds ?? "?"} ${game.i18n.localize("EC.recap.rounds").toLowerCase()}${d ? `, ${game.i18n.localize(`EC.difficulty.${d.rating}`)}` : ""}`]);
+  }
+  if (losses.length) out.push([L("fallen"), esc(losses.join(", "))]);
+  return out;
+}
+
 function digestHtml(records) {
+  const highlights = buildHighlights(records)
+    .map(([label, text]) => `<li><strong>${foundry.utils.escapeHTML(label)}:</strong> ${text}</li>`).join("");
   const items = records.map(r => `<li>${foundry.utils.escapeHTML(encLine(r))}</li>`).join("");
-  return `<ul>${items}</ul>`;
+  return `${highlights ? `<h4>${foundry.utils.escapeHTML(game.i18n.localize("EC.session.highlights"))}</h4><ul class="ec-highlights">${highlights}</ul>` : ""}<ul>${items}</ul>`;
 }
 
 async function postChat(html) {
@@ -48,7 +83,7 @@ async function postChat(html) {
 }
 
 /** Generate and post a session recap of encounters newer than the marker (or `since`). */
-export async function generateSessionRecap({ since, advance = true } = {}) {
+export async function generateSessionRecap({ since, advance = true, plain = false } = {}) {
   if (!game.user?.isGM) return;
   const from = since ?? (game.settings.get(MODULE_ID, MARKER) ?? 0);
   const records = getHistory().filter(r => (r.timestamp ?? 0) > from);
@@ -56,7 +91,7 @@ export async function generateSessionRecap({ since, advance = true } = {}) {
 
   let html;
   try {
-    html = aiConfigured()
+    html = (!plain && aiConfigured())
       ? proseToHtml(await callLLM(systemPrompt(), buildBrief(records)))
       : digestHtml(records);
   } catch (err) {

@@ -43,7 +43,10 @@ export function summarize(encounter, weights) {
     if (!b) {
       b = { key, uuid, name: name ?? uuid, disposition: undefined, damage: 0, healing: 0, damageTaken: 0,
             kills: 0, hits: 0, misses: 0, nat20: 0, nat1: 0, crits: 0, fumbles: 0, maxHit: 0,
-            savesMade: 0, savesFailed: 0, conditionsInflicted: 0, score: 0 };
+            savesMade: 0, savesFailed: 0, conditionsInflicted: 0, score: 0,
+            img: undefined, reactions: 0, spellSlots: 0, slotLevels: {}, consumables: 0,
+            deathSuccesses: 0, deathFailures: 0, stabilized: 0, concentrationLost: 0,
+            dealtTo: {}, takenFrom: {} };
       byActor.set(key, b);
     }
     if (name) b.name = name;
@@ -60,6 +63,12 @@ export function summarize(encounter, weights) {
 
   for (const ev of events) {
     const src = bucket(ev.sourceUuid, ev.sourceName, ev.sourceDisposition, ev.sourceTokenUuid);
+    if (src) {
+      if (ev.sourceImg && !src.img) src.img = ev.sourceImg;
+      if (ev.reaction) src.reactions += 1;
+      if (ev.spellSlot) { src.spellSlots += 1; src.slotLevels[ev.spellSlot] = (src.slotLevels[ev.spellSlot] ?? 0) + 1; }
+      if (ev.consumable) src.consumables += 1;
+    }
 
     if (ev.kind === "attack" || ev.kind === "spell" || ev.kind === "damage") {
       if (src) {
@@ -76,7 +85,10 @@ export function summarize(encounter, weights) {
       if (dmg > 0) {
         if (src) src.damage += dmg;
         const single = ev.maxSingleHit ?? dmg;   // largest single-target hit, not the AoE sum
-        if (src && single > src.maxHit) src.maxHit = single;
+        if (src && single > src.maxHit) {
+          src.maxHit = single;
+          src.maxHitDetail = { value: single, itemName: ev.itemName, targetName: ev.targets?.length === 1 ? ev.targets[0]?.name : undefined, round: ev.round };
+        }
         if (!biggestHit || single > biggestHit.value) {
           biggestHit = { value: single, sourceName: ev.sourceName, sourceDisposition: ev.sourceDisposition, itemName: ev.itemName, targetName: ev.targets?.length === 1 ? ev.targets[0]?.name : undefined, round: ev.round, cpr: !!ev.cpr };
         }
@@ -87,7 +99,13 @@ export function summarize(encounter, weights) {
       // Damage taken, per target (drives the Tank award; disposition lets us scope to allies).
       for (const t of ev.damageByTarget ?? []) {
         const tb = bucket(t.uuid, t.name, t.disposition, t.tokenUuid);
-        if (tb && (t.amount ?? 0) > 0) tb.damageTaken += t.amount;
+        if (!tb || (t.amount ?? 0) <= 0) continue;
+        tb.damageTaken += t.amount;
+        // Who hurt whom, for each side's nemesis and favourite target.
+        if (src && src !== tb) {
+          if (t.name) src.dealtTo[t.name] = (src.dealtTo[t.name] ?? 0) + t.amount;
+          if (src.name) tb.takenFrom[src.name] = (tb.takenFrom[src.name] ?? 0) + t.amount;
+        }
       }
     }
 
@@ -104,6 +122,13 @@ export function summarize(encounter, weights) {
       if (ev.saved === true) src.savesMade += 1;
       else if (ev.saved === false) src.savesFailed += 1;
     }
+
+    if (ev.kind === "deathSave" && src) {
+      if (ev.success) src.deathSuccesses += 1; else src.deathFailures += 1;
+      if (ev.stabilized) src.stabilized += 1;
+    }
+
+    if (ev.kind === "concentrationEnded" && src) src.concentrationLost += 1;
 
     if (ev.kind === "condition") {
       if (src) src.conditionsInflicted += 1;
@@ -158,6 +183,7 @@ export function summarize(encounter, weights) {
   const conditions = Object.entries(conditionCounts).sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count }));
 
   const endState = encounter?.endState ?? [];
+  const topKey = (map) => Object.entries(map ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
   const killMeta = killEvents.map(k => {
     const t = k.targets?.[0] ?? {};
     return {
@@ -173,7 +199,7 @@ export function summarize(encounter, weights) {
     rounds: encounter?.rounds ?? 0,
     eventCount: events.length,
     partyDamage, enemyDamage,
-    mvp: mvp && (mvp.score > 0) ? { name: mvp.name, score: Math.round(mvp.score), damage: Math.round(mvp.damage), kills: mvp.kills } : null,
+    mvp: mvp && (mvp.score > 0) ? { name: mvp.name, img: mvp.img, score: Math.round(mvp.score), damage: Math.round(mvp.damage), kills: mvp.kills } : null,
     biggestHit,
     kills: killMeta,
     foeDeaths: killMeta.filter(k => k.fatal && k.targetDisposition === -1).length,
@@ -193,6 +219,31 @@ export function summarize(encounter, weights) {
     doomed: doomed ? { name: doomed.name, fails: doomed.savesFailed } : null,
     crowdControl: crowdControl ? { name: crowdControl.name, conditions: crowdControl.conditionsInflicted } : null,
     firstBlood, multikill, topDamageType, conditions,
-    perActor: actors.map(a => ({ uuid: a.uuid, key: a.key, name: a.name, disposition: a.disposition, damage: Math.round(a.damage), healing: Math.round(a.healing), damageTaken: Math.round(a.damageTaken), kills: a.kills, hits: a.hits, misses: a.misses, nat20: a.nat20, nat1: a.nat1, crits: a.crits, fumbles: a.fumbles, maxHit: Math.round(a.maxHit), savesMade: a.savesMade, savesFailed: a.savesFailed, conditionsInflicted: a.conditionsInflicted }))
+    difficulty: encounter?.difficulty ?? undefined,
+    deathSaves: actors.filter(a => a.deathSuccesses || a.deathFailures).map(a => ({ name: a.name, made: a.deathSuccesses, failed: a.deathFailures, stabilized: a.stabilized > 0 })),
+    concentrationLost: actors.filter(a => a.concentrationLost).map(a => ({ name: a.name, count: a.concentrationLost })),
+    resources: {
+      spellSlots: friendly.reduce((n, a) => n + a.spellSlots, 0),
+      consumables: friendly.reduce((n, a) => n + a.consumables, 0),
+      reactions: friendly.reduce((n, a) => n + a.reactions, 0)
+    },
+    perActor: actors.map(a => ({ uuid: a.uuid, key: a.key, name: a.name, disposition: a.disposition, damage: Math.round(a.damage), healing: Math.round(a.healing), damageTaken: Math.round(a.damageTaken), kills: a.kills, hits: a.hits, misses: a.misses, nat20: a.nat20, nat1: a.nat1, crits: a.crits, fumbles: a.fumbles, maxHit: Math.round(a.maxHit), savesMade: a.savesMade, savesFailed: a.savesFailed, conditionsInflicted: a.conditionsInflicted,
+      img: a.img, reactions: a.reactions, spellSlots: a.spellSlots, slotLevels: a.slotLevels, consumables: a.consumables,
+      deathSuccesses: a.deathSuccesses, deathFailures: a.deathFailures, concentrationLost: a.concentrationLost,
+      dealtTo: a.dealtTo, takenFrom: a.takenFrom, nemesis: topKey(a.takenFrom), favouriteTarget: topKey(a.dealtTo),
+      maxHitDetail: a.maxHitDetail })),
+    damageChart: damageChart(actors)
   };
+}
+
+/** Damage dealt per combatant for the recap's bar chart: the top dealers, each with its bar as a
+ *  percentage of the highest, and its side (party / foe / other). */
+function damageChart(actors, limit = 8) {
+  const rows = actors.filter(a => a.damage > 0).sort((a, b) => b.damage - a.damage).slice(0, limit);
+  const max = rows[0]?.damage ?? 0;
+  return rows.map(a => ({
+    name: a.name, img: a.img, damage: Math.round(a.damage),
+    pct: max ? Math.max(2, Math.round((a.damage / max) * 100)) : 0,
+    side: a.disposition === 1 ? "party" : a.disposition === -1 ? "foe" : "other"
+  }));
 }

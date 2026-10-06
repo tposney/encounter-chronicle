@@ -4,7 +4,7 @@ Observes the midi-qol / dnd5e automation event stream and posts a **combat recap
 (MVP, biggest hit, killing blows, luck) when combat ends. Observe-only — it never intercepts or
 alters a roll.
 
-- **System:** dnd5e 5.2+
+- **System:** dnd5e 5.2+ (verified on 5.3 and 6.0)
 - **Required:** socketlib
 - **Recommended:** midi-qol (rich per-roll data via the `midi-qol.RollComplete` hook)
 - **Foundry:** v13–v14
@@ -35,6 +35,19 @@ What works:
 - **Career stats** (player characters only): lifetime totals stored on the actor as a flag (portable on
   export), shown in a party-leaderboard window. Open from the settings menu, the browser footer, or
   `game.modules.get("encounter-chronicle").api.openCareer()`.
+- **Recap extras**: encounter difficulty (foe XP against the party's dnd5e XP budget), portraits, a
+  damage bar chart, death saves, lost concentration, and the party's spell slots, consumables and
+  reactions. With midi-qol's "Hide NPC names" set, foes' names are hidden on recaps players see.
+- **Award settings**: turn any award off or rename it (settings menu "Recap awards").
+- **Timeline**: each stored encounter keeps a round-by-round event list, shown in the browser.
+- **Export**: history as Markdown or CSV (browser footer), career stats as CSV (career window).
+- **Career highlights**: best hit (with scene and date), nemesis, favourite target, death saves,
+  resources spent.
+- **Narrate dialog**: pick the tone per request, add a GM note, and see an estimated token count
+  before generating. The brief includes the scene name and the text of a journal linked to the scene.
+  An optional fallback model is tried once if a request fails.
+- **Session recap without AI** lists highlights (biggest hit, most kills and MVPs, luckiest, toughest
+  fight, fallen) above the encounter list.
 - Settings: enable, recap visibility (none/GM/everyone), minimum rounds, history size, journal output,
   MVP scoring weights.
 

@@ -1,0 +1,76 @@
+// Export the encounter history and career stats as Markdown or CSV, saved through the browser's
+// download (foundry.utils.saveDataToFile). GM-facing: nothing here touches the world.
+
+import { getHistory } from "./history.mjs";
+import { getPartyCareers } from "./career.mjs";
+import { awardLabels, applyAwardConfig, AWARDS } from "./awards.mjs";
+
+const stamp = () => new Date().toISOString().slice(0, 10);
+const when = (ts) => (ts ? new Date(ts).toLocaleString() : "");
+
+function csvCell(v) {
+  const s = v == null ? "" : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+const csv = (rows) => rows.map(r => r.map(csvCell).join(",")).join("\n") + "\n";
+
+/** The whole history as Markdown: one section per encounter with awards, kills, narrative and timeline. */
+export function historyMarkdown() {
+  const labels = awardLabels();
+  const out = [`# ${game.i18n.localize("EC.browser.title")}`, ""];
+  for (const rec of getHistory().reverse()) {
+    const s = applyAwardConfig(rec.summary ?? {});
+    out.push(`## ${rec.sceneName || game.i18n.localize("EC.recap.encounter")} — ${when(rec.timestamp)}`, "");
+    const facts = [`${game.i18n.localize("EC.recap.rounds")}: ${s.rounds ?? "?"}`];
+    if (s.difficulty) facts.push(`${game.i18n.localize(`EC.difficulty.${s.difficulty.rating}`)} (${s.difficulty.xp} XP)`);
+    facts.push(`${game.i18n.localize("EC.recap.partyDamage")}: ${s.partyDamage ?? 0}`, `${game.i18n.localize("EC.recap.enemyDamage")}: ${s.enemyDamage ?? 0}`);
+    out.push(facts.join(" · "), "");
+    for (const a of AWARDS) {
+      const v = s[a.key];
+      if (v?.name) out.push(`- **${labels[a.key]}**: ${v.name}${a.key === "biggestHit" ? ` (${v.value})` : ""}`);
+      else if (a.key === "biggestHit" && v?.value) out.push(`- **${labels.biggestHit}**: ${v.value} — ${v.sourceName ?? ""}`);
+    }
+    if (s.kills?.length) {
+      out.push("", `**${game.i18n.localize("EC.recap.killingBlows")}**`);
+      for (const k of s.kills) out.push(`- ${k.unattributed ? `${k.targetName} ${game.i18n.localize("EC.recap.defeated")}` : `${k.sourceName} → ${k.targetName}`}${k.round ? ` (R${k.round})` : ""}`);
+    }
+    if (rec.narrative) out.push("", rec.narrative);
+    if (rec.timeline?.length) {
+      out.push("", `**${game.i18n.localize("EC.browser.timeline")}**`);
+      for (const r of rec.timeline) {
+        out.push(`- ${game.i18n.format("EC.browser.round", { round: r.round ?? "?" })}`);
+        for (const line of r.lines) out.push(`  - ${line}`);
+      }
+    }
+    out.push("");
+  }
+  return out.join("\n");
+}
+
+/** One CSV row per combatant per encounter. */
+export function historyCsv() {
+  const rows = [["date", "scene", "rounds", "difficulty", "combatant", "damage", "damageTaken", "healing", "kills", "hits", "misses", "nat20", "nat1", "savesMade", "savesFailed", "spellSlots", "consumables", "reactions"]];
+  for (const rec of getHistory()) {
+    const s = rec.summary ?? {};
+    for (const a of s.perActor ?? []) {
+      rows.push([when(rec.timestamp), rec.sceneName ?? "", s.rounds ?? "", s.difficulty?.rating ?? "", a.name, a.damage, a.damageTaken, a.healing, a.kills, a.hits, a.misses, a.nat20, a.nat1, a.savesMade, a.savesFailed, a.spellSlots ?? 0, a.consumables ?? 0, a.reactions ?? 0]);
+    }
+  }
+  return csv(rows);
+}
+
+/** One CSV row per player character's career. */
+export function careersCsv() {
+  const keys = ["encounters", "rounds", "damageDealt", "damageTaken", "healingDone", "kills", "biggestHit", "hits", "misses", "nat20", "nat1", "crits", "fumbles", "savesMade", "savesFailed", "conditionsInflicted", "deathSuccesses", "deathFailures", "reactions", "spellSlots", "consumables"];
+  const rows = [["name", ...keys, "nemesis", "favouriteTarget"]];
+  for (const c of getPartyCareers()) rows.push([c.name, ...keys.map(k => c[k] ?? 0), topKey(c.takenFrom) ?? "", topKey(c.dealtTo) ?? ""]);
+  return csv(rows);
+}
+
+export function topKey(map) {
+  return Object.entries(map ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+export function download(text, type, name) {
+  foundry.utils.saveDataToFile(text, type, `${name}-${stamp()}.${type === "text/csv" ? "csv" : "md"}`);
+}

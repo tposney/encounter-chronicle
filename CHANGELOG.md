@@ -1,6 +1,14 @@
 # Changelog
 
 ## [Unreleased]
+* Recap: encounter difficulty, portraits, damage chart, death saves, lost concentration, party resources spent; new Wild Swings (most misses) and Doomed (most failed saves) awards.
+* Recap cards shown to players hide foes' names when midi-qol's "Hide NPC names" is set.
+* Awards can be turned off or renamed (settings menu).
+* Chronicle Browser: round-by-round timeline per encounter; export history as Markdown or CSV.
+* Career: highlights (best hit, nemesis, favourite target, death saves, resources); CSV export.
+* Narrate dialog: tone per request, GM note, estimated token count; scene name and linked journal text sent with the brief; optional fallback model.
+* Session recap without AI lists highlights across the session's encounters.
+* Captures death saves, concentration ending, reactions, spell slots and consumables.
 * Fixed: rolls made outside combat were recorded, and after a GM reload could post a combat recap for them. Only events during a started combat are captured.
 * Fixed: with more than one GM connected, every GM posted the recap, wrote history and added career stats. Only the active GM aggregates; other GMs forward events like players.
 * Fixed: two combats running at once overwrote each other's encounter. Each started combat has its own encounter, and ending one combat closes only its own.

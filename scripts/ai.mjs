@@ -10,8 +10,8 @@ const REQUEST_TIMEOUT_MS = 120000;
 // The event part of a brief is capped so a long fight's record stays a reasonable size in history.
 const MAX_EVENT_CHARS = 12000;
 
-function systemPrompt() {
-  const tone = settings.aiTone || "heroic";
+export function systemPrompt(toneOverride) {
+  const tone = toneOverride || settings.aiTone || "heroic";
   const len = settings.aiLength || 150;
   return [
     `You are a Dungeon Master's chronicler. Turn the factual combat log below into an engaging, ${tone} prose recap of about ${len} words.`,
@@ -42,7 +42,7 @@ function tallyNames(names) {
   return [...counts].map(([n, c]) => c > 1 ? `${n} ×${c}` : n).join(", ");
 }
 
-function describeEvent(e) {
+export function describeEvent(e) {
   const who = e.sourceName || "Someone";
   const tgt = (e.targets ?? []).map(t => t.name).filter(Boolean).join(", ");
   const dmg = e.totalDamage ?? 0;
@@ -63,10 +63,41 @@ function describeEvent(e) {
     case "save":
       return `${who} ${e.saved ? "succeeded on" : "failed"} a ${e.ability ? e.ability.toUpperCase() + " " : ""}save.`;
     case "condition":
-      return `${who ? `${who} ` : ""}left ${tgt || "a foe"} ${e.conditionLabel || "afflicted"}.`;
+      return e.sourceName
+        ? `${who} left ${tgt || "a foe"} ${e.conditionLabel || "afflicted"}.`
+        : `${tgt || "A combatant"} became ${e.conditionLabel || "afflicted"}.`;
+    case "deathSave":
+      if (e.nat20) return `${who} rolled a natural 20 on a death save and got back up.`;
+      if (e.stabilized) return `${who} made a death save and stabilised.`;
+      return `${who} ${e.success ? "made" : "failed"} a death save${e.nat1 ? " (a natural 1, two failures)" : ""}.`;
+    case "concentrationEnded":
+      return `${who}'s concentration on ${e.itemName || "a spell"} ended.`;
     default:
       return null;
   }
+}
+
+const MAX_TIMELINE_LINES = 300;
+
+/** The encounter as round-by-round lines, runs of identical lines collapsed ("… ×4"), for the browser's
+ *  timeline and exports. Stored with the history record (the event log itself is not kept). */
+export function buildTimeline(enc) {
+  const rounds = [];
+  let current = null, pending = null, count = 0, lines = 0;
+  const flush = () => {
+    if (pending && current) current.lines.push(count > 1 ? `${pending.replace(/\.$/, "")} ×${count}.` : pending);
+    pending = null; count = 0;
+  };
+  for (const e of enc.events ?? []) {
+    if (lines >= MAX_TIMELINE_LINES) break;
+    const d = describeEvent(e);
+    if (!d) continue;
+    if (!current || current.round !== (e.round ?? null)) { flush(); current = { round: e.round ?? null, lines: [] }; rounds.push(current); }
+    if (d === pending) { count++; continue; }
+    flush(); pending = d; count = 1; lines++;
+  }
+  flush();
+  return rounds.filter(r => r.lines.length);
 }
 
 /** A compact, factual brief the model turns into prose. Built from the in-memory encounter. */
@@ -209,7 +240,7 @@ export function buildBriefFromSummary(record) {
   return lines.join("\n");
 }
 
-async function callAnthropic(system, brief) {
+async function callAnthropic(system, brief, model = settings.aiModel) {
   const key = settings.aiApiKey;
   if (!key) throw new Error("No Anthropic API key set");
   const res = await fetch(ANTHROPIC_URL, {
@@ -221,27 +252,27 @@ async function callAnthropic(system, brief) {
       "anthropic-version": "2023-06-01",
       "anthropic-dangerous-direct-browser-access": "true"
     },
-    body: JSON.stringify({ model: settings.aiModel, max_tokens: 1024, system, messages: [{ role: "user", content: brief }] })
+    body: JSON.stringify({ model, max_tokens: 1024, system, messages: [{ role: "user", content: brief }] })
   });
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
   return (data.content ?? []).filter(c => c.type === "text").map(c => c.text).join("").trim();
 }
 
-async function callOllama(system, brief) {
+async function callOllama(system, brief, model = settings.aiModel) {
   const base = settings.aiEndpoint || "http://localhost:11434";
   const res = await fetch(`${base.replace(/\/$/, "")}/api/chat`, {
     method: "POST",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: settings.aiModel, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
+    body: JSON.stringify({ model, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
   });
   if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
   return (data.message?.content ?? "").trim();
 }
 
-async function callCustom(system, brief) {
+async function callCustom(system, brief, model = settings.aiModel) {
   const url = settings.aiEndpoint;
   if (!url) throw new Error("No custom endpoint set");
   const headers = { "content-type": "application/json" };
@@ -249,20 +280,38 @@ async function callCustom(system, brief) {
   const res = await fetch(url, {
     method: "POST", headers,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    body: JSON.stringify({ model: settings.aiModel, max_tokens: 1024, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
+    body: JSON.stringify({ model, max_tokens: 1024, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
   });
   if (!res.ok) throw new Error(`Custom ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
   return (data.choices?.[0]?.message?.content ?? data.content ?? "").trim();
 }
 
-/** Provider-agnostic single call. Throws on HTTP error. */
-export async function callLLM(system, content) {
+function callProvider(system, content, model) {
   switch (settings.aiProvider) {
-    case "ollama": return callOllama(system, content);
-    case "custom": return callCustom(system, content);
-    default: return callAnthropic(system, content);
+    case "ollama": return callOllama(system, content, model);
+    case "custom": return callCustom(system, content, model);
+    default: return callAnthropic(system, content, model);
   }
+}
+
+/** Provider-agnostic call. On failure, retries once with the fallback model when one is set. */
+export async function callLLM(system, content) {
+  try {
+    return await callProvider(system, content, settings.aiModel);
+  } catch (err) {
+    const fallback = settings.aiFallbackModel?.trim();
+    if (!fallback || fallback === settings.aiModel) throw err;
+    console.warn(`${MODULE_ID} | AI call failed with ${settings.aiModel}, retrying with ${fallback}`, err);
+    return callProvider(system, content, fallback);
+  }
+}
+
+/** A rough size of a request: about 4 characters per token, and the response capped at max_tokens. */
+export function estimateRequest(system, brief) {
+  const inputTokens = Math.ceil(((system?.length ?? 0) + (brief?.length ?? 0)) / 4);
+  const outputTokens = Math.min(1024, Math.ceil((settings.aiLength || 150) * 1.6));
+  return { inputTokens, outputTokens };
 }
 
 /** Whether the current provider can be called: Ollama is local, a custom endpoint needs its URL
@@ -276,7 +325,7 @@ export function aiConfigured() {
 }
 
 export async function generateNarrative(enc) {
-  return callLLM(systemPrompt(), buildBrief(enc));
+  return callLLM(systemPrompt(), [...locationLines(enc.sceneId), buildBrief(enc)].join("\n"));
 }
 
 /** Wrap prose (with blank-line paragraphs) into safe HTML. */
@@ -336,20 +385,43 @@ export async function narrateEncounter(enc, recordId) {
   }
 }
 
+const MAX_LOCATION_CHARS = 600;
+
+/** Where the fight happened: the scene name, and the start of the scene's linked journal text. */
+function locationLines(sceneId, sceneName) {
+  const lines = [];
+  const scene = sceneId ? game.scenes?.get(sceneId) : null;
+  const name = scene?.name ?? sceneName;
+  if (name) lines.push(`The fight took place in ${name}.`);
+  const journal = scene?.journal;
+  const page = journal?.pages?.find(p => p.type === "text" && p.text?.content) ?? null;
+  const text = page?.text?.content?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  if (text) lines.push(`About the location: ${text.slice(0, MAX_LOCATION_CHARS)}${text.length > MAX_LOCATION_CHARS ? "…" : ""}`);
+  return lines;
+}
+
+/** The brief for a stored encounter: location, an optional GM note, then the captured brief (or one
+ *  rebuilt from the summary for older records). */
+export function narrativeBrief(entry, note) {
+  const parts = [...locationLines(entry?.sceneId, entry?.sceneName)];
+  if (note?.trim()) parts.push(`Note from the GM, to weave in where it fits: ${note.trim()}`);
+  parts.push(entry?.brief || buildBriefFromSummary(entry));
+  return parts.join("\n");
+}
+
 /**
  * Generate (or regenerate) the narrative for a stored encounter, replacing any existing prose and
  * rewriting its journal page in place. Unlike `narrateEncounter` this ignores the `aiNarrative`
  * toggle — that governs automatic generation on combat end; this is an explicit request.
  * Throws so the caller can surface the failure. GM-only.
  */
-export async function regenerateNarrative(recordId) {
+export async function regenerateNarrative(recordId, { tone, note } = {}) {
   if (!game.user?.isGM) return null;
   const entry = getEntry(recordId);
   if (!entry) throw new Error(`No stored encounter ${recordId}`);
 
-  // Prefer the brief captured at combat end; fall back to the summary for older records.
-  const brief = entry.brief || buildBriefFromSummary(entry);
-  const prose = (await callLLM(systemPrompt(), brief))?.trim();
+  const brief = narrativeBrief(entry, note);
+  const prose = (await callLLM(systemPrompt(tone), brief))?.trim();
   if (!prose) throw new Error("Model returned an empty narrative");
 
   const pageUuid = await upsertNarrativePage(narrativeTitle(entry), narrativePageHtml(prose, entry.summary), entry.narrativePageUuid);

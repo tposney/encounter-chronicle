@@ -7,9 +7,10 @@ import { summarize } from "./summarize.mjs";
 import { pushEncounter, getEntry } from "./history.mjs";
 import { recordCareer } from "./career.mjs";
 import { setTick, broadcastTick } from "./ticker.mjs";
-import { narrateEncounter, buildBrief } from "./ai.mjs";
-import { captureEndState } from "./capture.mjs";
+import { narrateEncounter, buildBrief, buildTimeline } from "./ai.mjs";
+import { captureEndState, computeDifficulty } from "./capture.mjs";
 import { appendChronicleJournalPage } from "./journal.mjs";
+import { applyAwardConfig, awardLabels } from "./awards.mjs";
 
 /** The one client that aggregates: the active GM. Other GMs forward events like players do. */
 export function isActiveGM() { return !!game.users?.activeGM?.isSelf; }
@@ -148,7 +149,7 @@ export function recordEvent(event) {
   schedulePersist();
 }
 
-const EVENT_KINDS = new Set(["attack", "spell", "damage", "heal", "kill", "revive", "save", "condition"]);
+const EVENT_KINDS = new Set(["attack", "spell", "damage", "heal", "kill", "revive", "save", "condition", "deathSave", "concentrationEnded"]);
 const MAX_EVENT_CHARS = 20000;
 
 /** Socket entry point: an event forwarded by another client. Checks the shape before recording,
@@ -176,6 +177,8 @@ export async function closeEncounter(combat) {
   enc.rounds = Math.max(enc.rounds ?? 0, combat?.round ?? 0, 1);
   // Snapshot before summarizing: who ended the fight on their feet decides which drops to 0 were deaths.
   enc.endState = captureEndState(combat?.combatants ? combat : null, enc);
+  try { enc.difficulty = computeDifficulty(combat?.combatants ? combat : null, enc) ?? undefined; }
+  catch (err) { console.error(`${MODULE_ID} | difficulty failed`, err); }
   enc.summary = summarize(enc, settings.mvpWeights);
 
   const sceneId = enc.sceneId ?? combat?.scene?.id;
@@ -187,19 +190,20 @@ export async function closeEncounter(combat) {
     sceneName: game.scenes?.get(sceneId)?.name,
     combatId: enc.combatId,
     summary: enc.summary,
-    brief: buildBrief(enc)   // keep the factual brief so the narrative can be regenerated later
+    brief: buildBrief(enc),   // keep the factual brief so the narrative can be regenerated later
+    timeline: buildTimeline(enc)
   };
   await pushEncounter(record);
   writeSnapshot();            // the encounter is safely in history; drop it from the recovery snapshot
-  await recordCareer(enc.summary, enc.id).catch(err => console.error(`${MODULE_ID} | career update failed`, err));
+  await recordCareer(enc.summary, enc.id, { sceneName: record.sceneName }).catch(err => console.error(`${MODULE_ID} | career update failed`, err));
 
   // The minimum-rounds setting governs only the chat card; history and career keep every fight.
   if (enc.rounds < settings.minRoundsForRecap) return;
-  const html = await renderRecap(enc.summary);
   if (settings.writeToJournal) {
+    const html = await renderRecap(enc.summary);
     await appendChronicleJournalPage(recordTitle(record), html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
   }
-  await postRecap(html, settings.postRecapTo);
+  await postRecap(enc.summary, settings.postRecapTo);
 
   // AI narrative (opt-in, GM-only, billable) — fire-and-forget so it never blocks the recap.
   narrateEncounter(enc, record.id).catch(err => console.error(`${MODULE_ID} | narrate failed`, err));
@@ -211,14 +215,46 @@ export function recordTitle(record) {
   return `${record?.sceneName || game.i18n.localize("EC.recap.encounter")}${when ? ` — ${when}` : ""}`;
 }
 
-export async function renderRecap(summary) {
+/** Render the recap card: award settings applied, and for a card players will see, foes' names
+ *  hidden when midi-qol's "Hide NPC names" is set. */
+export async function renderRecap(summary, { forPlayers = false } = {}) {
+  let shown = applyAwardConfig(summary);
+  if (forPlayers) shown = hideFoeNames(shown);
   return foundry.applications.handlebars.renderTemplate(
-    `modules/${MODULE_ID}/templates/recap-card.hbs`, { summary });
+    `modules/${MODULE_ID}/templates/recap-card.hbs`, { summary: shown, ecLabels: awardLabels() });
 }
 
-/** Post a rendered recap card to chat. `to` follows the postRecapTo setting; "none" suppresses. */
-export async function postRecap(html, to) {
+/** midi-qol's "Hide NPC names" label, if it is active and set. */
+function hiddenNameLabel() {
+  if (!game.modules.get("midi-qol")?.active) return null;
+  const label = globalThis.MidiQOL?.configSettings?.()?.hideNPCNames;
+  return typeof label === "string" && label.trim() ? label.trim() : null;
+}
+
+/** Replace the names of foes (hostile, not player-owned) throughout a summary with midi's label. */
+export function hideFoeNames(summary) {
+  const label = hiddenNameLabel();
+  if (!label || !summary) return summary;
+  const foes = new Set();
+  for (const a of summary.perActor ?? []) {
+    if (a.disposition !== -1 || !a.name) continue;
+    const actor = a.uuid ? fromUuidSync(a.uuid) : null;
+    if (!actor?.hasPlayerOwner) foes.add(a.name);
+  }
+  if (!foes.size) return summary;
+  const walk = (v) => {
+    if (typeof v === "string") return foes.has(v) ? label : v;
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [foes.has(k) ? label : k, walk(x)]));
+    return v;
+  };
+  return walk(summary);
+}
+
+/** Post a recap card to chat. `to` follows the postRecapTo setting; "none" suppresses. */
+export async function postRecap(summary, to) {
   if (to === "none") return;
+  const html = await renderRecap(summary, { forPlayers: to === "players" });
   const messageData = { content: html, flags: { [MODULE_ID]: { recap: true } } };
   if (to === "gm") messageData.whisper = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
   await ChatMessage.create(messageData);
@@ -228,6 +264,5 @@ export async function postRecap(html, to) {
 export async function repostFromHistory(id) {
   const entry = getEntry(id);
   if (!entry) return;
-  const html = await renderRecap(entry.summary);
-  await postRecap(html, settings.postRecapTo === "none" ? "gm" : settings.postRecapTo);
+  await postRecap(entry.summary, settings.postRecapTo === "none" ? "gm" : settings.postRecapTo);
 }
