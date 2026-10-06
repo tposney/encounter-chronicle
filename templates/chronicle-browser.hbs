@@ -1,0 +1,38 @@
+<div class="ec-browser">
+  {{#if entries.length}}
+  <ol class="ec-history scrollable">
+    {{#each entries}}
+    <li class="ec-history-entry" data-entry-id="{{this.id}}">
+      <header class="ec-entry-head" data-action="toggle">
+        <i class="fas fa-caret-right ec-caret"></i>
+        <span class="ec-entry-when">{{this.when}}</span>
+        {{#if this.sceneName}}<span class="ec-entry-scene">{{this.sceneName}}</span>{{/if}}
+        <span class="ec-entry-meta">R{{this.summary.rounds}} · {{this.killCount}} {{ecPlural this.killCount "kill" "kills"}}</span>
+        {{#if this.summary.mvp}}<span class="ec-entry-mvp"><i class="fas fa-trophy"></i> {{this.summary.mvp.name}}</span>{{/if}}
+        <span class="ec-entry-actions">
+          {{#if @root.canNarrate}}
+          <a data-action="narrate" data-entry-id="{{this.id}}" data-tooltip="{{#if this.narrative}}{{localize 'EC.browser.regenerate'}}{{else}}{{localize 'EC.browser.narrate'}}{{/if}}"><i class="fas fa-feather"></i></a>
+          {{/if}}
+          <a data-action="repost" data-entry-id="{{this.id}}" data-tooltip="{{localize 'EC.browser.repost'}}"><i class="fas fa-comment-dots"></i></a>
+          <a data-action="delete" data-entry-id="{{this.id}}" data-tooltip="{{localize 'EC.browser.delete'}}"><i class="fas fa-trash"></i></a>
+        </span>
+      </header>
+      <div class="ec-entry-detail">
+        {{> "modules/encounter-chronicle/templates/recap-card.hbs" summary=this.summary}}
+        {{#if this.narrative}}<div class="ec-narrative"><i class="fas fa-feather"></i> {{this.narrative}}</div>{{/if}}
+      </div>
+    </li>
+    {{/each}}
+  </ol>
+  <footer class="ec-browser-footer">
+    <button type="button" data-action="sessionRecap"><i class="fas fa-book-open"></i> {{localize "EC.session.button"}}</button>
+    <button type="button" data-action="openCareer"><i class="fas fa-medal"></i> {{localize "EC.career.title"}}</button>
+    <button type="button" data-action="clearAll"><i class="fas fa-trash"></i> {{localize "EC.browser.clearAll"}}</button>
+  </footer>
+  {{else}}
+  <p class="ec-empty">{{localize "EC.browser.empty"}}</p>
+  <footer class="ec-browser-footer">
+    <button type="button" data-action="openCareer"><i class="fas fa-medal"></i> {{localize "EC.career.title"}}</button>
+  </footer>
+  {{/if}}
+</div>

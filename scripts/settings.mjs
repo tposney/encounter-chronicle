@@ -1,0 +1,133 @@
+export const MODULE_ID = "encounter-chronicle";
+
+export function registerSettings() {
+  game.settings.register(MODULE_ID, "enabled", {
+    name: "EC.settings.enabled.name",
+    hint: "EC.settings.enabled.hint",
+    scope: "world", config: true, type: Boolean, default: true
+  });
+
+  game.settings.register(MODULE_ID, "postRecapTo", {
+    name: "EC.settings.postRecapTo.name",
+    hint: "EC.settings.postRecapTo.hint",
+    scope: "world", config: true, type: String, default: "gm",
+    choices: { none: "EC.settings.postRecapTo.none", gm: "EC.settings.postRecapTo.gm", players: "EC.settings.postRecapTo.players" }
+  });
+
+  game.settings.register(MODULE_ID, "minRoundsForRecap", {
+    name: "EC.settings.minRoundsForRecap.name",
+    hint: "EC.settings.minRoundsForRecap.hint",
+    scope: "world", config: true, type: Number, default: 1
+  });
+
+  game.settings.register(MODULE_ID, "historySize", {
+    name: "EC.settings.historySize.name",
+    hint: "EC.settings.historySize.hint",
+    scope: "world", config: true, type: Number, default: 50, range: { min: 5, max: 500, step: 5 }
+  });
+
+  game.settings.register(MODULE_ID, "writeToJournal", {
+    name: "EC.settings.writeToJournal.name",
+    hint: "EC.settings.writeToJournal.hint",
+    scope: "world", config: true, type: Boolean, default: false
+  });
+
+  game.settings.register(MODULE_ID, "journalName", {
+    name: "EC.settings.journalName.name",
+    hint: "EC.settings.journalName.hint",
+    scope: "world", config: true, type: String, default: "Campaign Chronicle"
+  });
+
+  // MVP scoring weights — how much each contribution counts toward the MVP score.
+  game.settings.register(MODULE_ID, "scoreWeightDamage", {
+    name: "EC.settings.scoreWeightDamage.name", hint: "EC.settings.scoreWeightDamage.hint",
+    scope: "world", config: true, type: Number, default: 1
+  });
+  game.settings.register(MODULE_ID, "scoreWeightKill", {
+    name: "EC.settings.scoreWeightKill.name", hint: "EC.settings.scoreWeightKill.hint",
+    scope: "world", config: true, type: Number, default: 25
+  });
+  game.settings.register(MODULE_ID, "scoreWeightHeal", {
+    name: "EC.settings.scoreWeightHeal.name", hint: "EC.settings.scoreWeightHeal.hint",
+    scope: "world", config: true, type: Number, default: 0.5
+  });
+
+  game.settings.register(MODULE_ID, "liveTicker", {
+    name: "EC.settings.liveTicker.name",
+    hint: "EC.settings.liveTicker.hint",
+    scope: "world", config: true, type: String, default: "off",
+    choices: { off: "EC.settings.liveTicker.off", gm: "EC.settings.liveTicker.gm", everyone: "EC.settings.liveTicker.everyone" }
+  });
+
+  // --- AI narrative (optional; billable; sends encounter data to the configured provider) ---
+  game.settings.register(MODULE_ID, "aiNarrative", {
+    name: "EC.settings.aiNarrative.name", hint: "EC.settings.aiNarrative.hint",
+    scope: "world", config: true, type: Boolean, default: false
+  });
+  game.settings.register(MODULE_ID, "aiProvider", {
+    name: "EC.settings.aiProvider.name", hint: "EC.settings.aiProvider.hint",
+    scope: "world", config: true, type: String, default: "anthropic",
+    choices: { anthropic: "Anthropic (Claude)", ollama: "Ollama (local)", custom: "Custom (OpenAI-compatible)" }
+  });
+  game.settings.register(MODULE_ID, "aiModel", {
+    name: "EC.settings.aiModel.name", hint: "EC.settings.aiModel.hint",
+    scope: "world", config: true, type: String, default: "claude-sonnet-4-6"
+  });
+  game.settings.register(MODULE_ID, "aiEndpoint", {
+    name: "EC.settings.aiEndpoint.name", hint: "EC.settings.aiEndpoint.hint",
+    scope: "world", config: true, type: String, default: ""
+  });
+  // API key is per-user (client scope) so it is never synced to players.
+  game.settings.register(MODULE_ID, "aiApiKey", {
+    name: "EC.settings.aiApiKey.name", hint: "EC.settings.aiApiKey.hint",
+    scope: "client", config: true, type: String, default: ""
+  });
+  game.settings.register(MODULE_ID, "aiTone", {
+    name: "EC.settings.aiTone.name", hint: "EC.settings.aiTone.hint",
+    scope: "world", config: true, type: String, default: "heroic",
+    choices: { heroic: "Heroic", gritty: "Gritty", dramatic: "Dramatic", comedic: "Comedic" }
+  });
+  game.settings.register(MODULE_ID, "aiLength", {
+    name: "EC.settings.aiLength.name", hint: "EC.settings.aiLength.hint",
+    scope: "world", config: true, type: Number, default: 150, range: { min: 60, max: 400, step: 10 }
+  });
+
+  // Persistent history ring buffer (not user-editable).
+  game.settings.register(MODULE_ID, "encounterHistory", {
+    scope: "world", config: false, type: Array, default: []
+  });
+
+  // Timestamp of the last "Previously on…" recap; encounters newer than this are "this session".
+  game.settings.register(MODULE_ID, "lastSessionRecapTs", {
+    scope: "world", config: false, type: Number, default: 0
+  });
+
+  // Throttled snapshot of the in-progress encounter, so a GM reload/crash mid-combat doesn't lose it.
+  game.settings.register(MODULE_ID, "activeSnapshot", {
+    scope: "world", config: false, type: Object, default: null
+  });
+}
+
+export const settings = {
+  get enabled() { return game.settings.get(MODULE_ID, "enabled"); },
+  get postRecapTo() { return game.settings.get(MODULE_ID, "postRecapTo"); },
+  get minRoundsForRecap() { return game.settings.get(MODULE_ID, "minRoundsForRecap"); },
+  get historySize() { return game.settings.get(MODULE_ID, "historySize"); },
+  get writeToJournal() { return game.settings.get(MODULE_ID, "writeToJournal"); },
+  get journalName() { return game.settings.get(MODULE_ID, "journalName"); },
+  get liveTicker() { return game.settings.get(MODULE_ID, "liveTicker"); },
+  get aiNarrative() { return game.settings.get(MODULE_ID, "aiNarrative"); },
+  get aiProvider() { return game.settings.get(MODULE_ID, "aiProvider"); },
+  get aiModel() { return game.settings.get(MODULE_ID, "aiModel"); },
+  get aiEndpoint() { return game.settings.get(MODULE_ID, "aiEndpoint"); },
+  get aiApiKey() { return game.settings.get(MODULE_ID, "aiApiKey"); },
+  get aiTone() { return game.settings.get(MODULE_ID, "aiTone"); },
+  get aiLength() { return game.settings.get(MODULE_ID, "aiLength"); },
+  get mvpWeights() {
+    return {
+      damage: game.settings.get(MODULE_ID, "scoreWeightDamage"),
+      kill: game.settings.get(MODULE_ID, "scoreWeightKill"),
+      heal: game.settings.get(MODULE_ID, "scoreWeightHeal")
+    };
+  }
+};

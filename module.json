@@ -1,0 +1,53 @@
+{
+  "id": "encounter-chronicle",
+  "title": "Encounter Chronicle",
+  "description": "Observes the midi-qol / dnd5e automation event stream and posts a combat recap with awards (MVP, biggest hit, killing blows, luck). Keeps a browsable history of past encounters and per-character lifetime career stats. Observe-only, GM-authoritative.",
+  "version": "0.8.0",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "14"
+  },
+  "authors": [
+    {
+      "name": "tposney"
+    }
+  ],
+  "esmodules": [
+    "scripts/chronicle.mjs"
+  ],
+  "styles": [
+    "styles/encounter-chronicle.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "socket": true,
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "5.2.0"
+        }
+      }
+    ],
+    "requires": [
+      {
+        "id": "socketlib",
+        "type": "module"
+      }
+    ],
+    "recommends": [
+      {
+        "id": "midi-qol",
+        "type": "module",
+        "reason": "Provides rich per-roll data via the midi-qol.RollComplete hook."
+      }
+    ]
+  }
+}

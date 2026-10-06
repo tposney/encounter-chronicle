@@ -1,0 +1,87 @@
+<div class="ec-career">
+  {{#if isDetail}}
+  {{#if detail}}
+  <div class="ec-detail scrollable">
+    <header class="ec-detail-head">
+      <img class="ec-detail-portrait" src="{{detail.img}}" alt="">
+      <div class="ec-detail-heading">
+        <h2>{{detail.name}}</h2>
+        <span class="ec-detail-sub">{{detail.encounters}} {{localize "EC.career.encountersLong"}} · {{detail.rounds}} {{localize "EC.career.roundsLong"}}</span>
+        {{#if detail.firstSeenLabel}}<span class="ec-detail-span">{{localize "EC.career.span"}}: {{detail.firstSeenLabel}} – {{detail.lastSeenLabel}}</span>{{/if}}
+      </div>
+      <a class="ec-detail-reset" data-action="resetOne" data-actor-id="{{detail.actorId}}" data-actor-name="{{detail.name}}" data-tooltip="{{localize 'EC.career.reset'}}"><i class="fas fa-trash"></i></a>
+    </header>
+
+    <section class="ec-stat-group">
+      <h3><i class="fas fa-gavel"></i> {{localize "EC.career.offense"}}</h3>
+      <div class="ec-tiles">
+        <div class="ec-tile"><span class="ec-tile-value">{{detail.damageDealt}}</span><span class="ec-tile-label">{{localize "EC.career.damage"}}</span><span class="ec-tile-sub">{{detail.avgDamage}} {{localize "EC.career.perEnc"}}</span></div>
+        <div class="ec-tile ec-tile-accent"><span class="ec-tile-value">{{detail.kills}}</span><span class="ec-tile-label">{{localize "EC.career.kills"}}</span></div>
+        <div class="ec-tile"><span class="ec-tile-value">{{detail.biggestHit}}</span><span class="ec-tile-label">{{localize "EC.career.biggestHit"}}</span></div>
+        <div class="ec-tile ec-tile-accent"><span class="ec-tile-value">{{detail.crits}}</span><span class="ec-tile-label">{{localize "EC.career.crits"}}</span></div>
+        <div class="ec-tile"><span class="ec-tile-value">{{#if detail.hitRate}}{{detail.hitRate}}%{{else}}—{{/if}}</span><span class="ec-tile-label">{{localize "EC.career.hitRate"}}</span><span class="ec-tile-sub">{{detail.hits}} / {{detail.misses}}</span></div>
+        <div class="ec-tile"><span class="ec-tile-value">{{detail.nat20}}</span><span class="ec-tile-label">{{localize "EC.career.nat20"}}</span></div>
+      </div>
+    </section>
+
+    <section class="ec-stat-group">
+      <h3><i class="fas fa-shield-halved"></i> {{localize "EC.career.defense"}}</h3>
+      <div class="ec-tiles">
+        <div class="ec-tile"><span class="ec-tile-value">{{detail.damageTaken}}</span><span class="ec-tile-label">{{localize "EC.career.taken"}}</span><span class="ec-tile-sub">{{detail.avgTaken}} {{localize "EC.career.perEnc"}}</span></div>
+        <div class="ec-tile"><span class="ec-tile-value">{{detail.healingDone}}</span><span class="ec-tile-label">{{localize "EC.career.healing"}}</span></div>
+        <div class="ec-tile"><span class="ec-tile-value">{{#if detail.saveRate}}{{detail.saveRate}}%{{else}}—{{/if}}</span><span class="ec-tile-label">{{localize "EC.career.saveRate"}}</span><span class="ec-tile-sub">{{detail.savesMade}} / {{detail.savesFailed}}</span></div>
+        <div class="ec-tile ec-tile-muted"><span class="ec-tile-value">{{detail.fumbles}}</span><span class="ec-tile-label">{{localize "EC.career.fumbles"}}</span></div>
+        <div class="ec-tile"><span class="ec-tile-value">{{detail.nat1}}</span><span class="ec-tile-label">{{localize "EC.career.nat1"}}</span></div>
+        <div class="ec-tile"><span class="ec-tile-value">{{detail.conditionsInflicted}}</span><span class="ec-tile-label">{{localize "EC.career.conditions"}}</span></div>
+      </div>
+    </section>
+  </div>
+  {{else}}
+  <p class="ec-empty">{{localize "EC.career.empty"}}</p>
+  {{/if}}
+  {{else if careers.length}}
+  <div class="ec-career-table-wrap scrollable">
+    <table class="ec-career-table">
+      <thead>
+        <tr>
+          <th class="ec-col-name">{{localize "EC.career.character"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.encounters'}}"><i class="fas fa-flag-checkered"></i> {{localize "EC.career.encounters"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.damage'}}"><i class="fas fa-burst"></i> {{localize "EC.career.damage"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.taken'}}"><i class="fas fa-heart-crack"></i> {{localize "EC.career.taken"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.healing'}}"><i class="fas fa-heart"></i> {{localize "EC.career.healing"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.kills'}}"><i class="fas fa-skull"></i> {{localize "EC.career.kills"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.best'}}"><i class="fas fa-star"></i> {{localize "EC.career.biggestHit"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.hitsMisses'}}"><i class="fas fa-crosshairs"></i> {{localize "EC.career.hitsMisses"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.nat'}}"><i class="fas fa-dice-d20"></i> 20 / 1</th>
+          <th data-tooltip="{{localize 'EC.career.tip.critFumble'}}"><i class="fas fa-bolt"></i> {{localize "EC.career.critFumbleShort"}}</th>
+          <th data-tooltip="{{localize 'EC.career.tip.saves'}}"><i class="fas fa-shield-halved"></i> {{localize "EC.career.savesShort"}}</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#each careers}}
+        <tr>
+          <td class="ec-col-name"><img src="{{this.img}}" width="24" height="24" alt="">{{this.name}}</td>
+          <td>{{this.encounters}}</td>
+          <td>{{this.damageDealt}}</td>
+          <td>{{this.damageTaken}}</td>
+          <td>{{this.healingDone}}</td>
+          <td>{{this.kills}}</td>
+          <td>{{this.biggestHit}}</td>
+          <td>{{this.hits}} / {{this.misses}}</td>
+          <td>{{this.nat20}} / {{this.nat1}}</td>
+          <td>{{this.crits}} / {{this.fumbles}}</td>
+          <td>{{this.savesMade}} / {{this.savesFailed}}</td>
+          <td><a data-action="resetOne" data-actor-id="{{this.actorId}}" data-actor-name="{{this.name}}" data-tooltip="{{localize 'EC.career.reset'}}"><i class="fas fa-trash"></i></a></td>
+        </tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+  <footer class="ec-career-footer">
+    <button type="button" data-action="resetAll"><i class="fas fa-trash"></i> {{localize "EC.career.resetAll"}}</button>
+  </footer>
+  {{else}}
+  <p class="ec-empty">{{localize "EC.career.empty"}}</p>
+  {{/if}}
+</div>

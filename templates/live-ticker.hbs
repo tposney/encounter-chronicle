@@ -1,0 +1,19 @@
+<div class="ec-ticker">
+  <div class="ec-ticker-round">{{localize "EC.recap.rounds"}}: {{round}}</div>
+  {{#if empty}}
+  <p class="ec-ticker-empty">{{localize "EC.ticker.empty"}}</p>
+  {{else}}
+  <ol class="ec-ticker-list">
+    {{#each top}}
+    <li>
+      <span class="ec-ticker-name">{{this.name}}</span>
+      <span class="ec-ticker-stat">{{this.damage}}</span>
+      {{#if this.kills}}<span class="ec-ticker-kills"><i class="fas fa-skull"></i> {{this.kills}}</span>{{/if}}
+    </li>
+    {{/each}}
+  </ol>
+  {{#if biggestHit}}
+  <div class="ec-ticker-big"><i class="fas fa-burst"></i> {{biggestHit.value}} · {{biggestHit.sourceName}}</div>
+  {{/if}}
+  {{/if}}
+</div>

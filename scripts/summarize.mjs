@@ -1,0 +1,182 @@
+// Pure award/highlight engine: events in -> summary out. No Foundry dependencies, so it is
+// trivially unit-testable. Missing fields skip an award rather than throwing.
+
+export const DEFAULT_MVP_WEIGHTS = { damage: 1, kill: 25, clutchSave: 15, heal: 0.5 };
+
+/**
+ * @param {object} encounter  { rounds, events: ChronicleEvent[], combatants: [...] }
+ * @param {object} [weights]   partial override of DEFAULT_MVP_WEIGHTS
+ * @returns {object} summary
+ */
+export function summarize(encounter, weights) {
+  const MVP_WEIGHTS = { ...DEFAULT_MVP_WEIGHTS, ...(weights ?? {}) };
+  const events = encounter?.events ?? [];
+  // Final state per actor, when it was captured. A drop to 0 HP is an event; whether it was a death
+  // is a state — a character healed back up before the fight ended is not a casualty.
+  const endByUuid = new Map((encounter?.endState ?? []).map(e => [e.uuid, e]));
+  const isFatal = (uuid) => {
+    const end = endByUuid.get(uuid);
+    if (!end) return true;            // gone from the field (or no snapshot) — treat as a death
+    return end.dead || end.hp <= 0;
+  };
+  const byActor = new Map(); // uuid -> { name, damage, healing, kills, downsCaused, hits, misses, nat20, nat1, clutchSaves, score }
+
+  const bucket = (uuid, name, disposition) => {
+    if (!uuid) return null;
+    let b = byActor.get(uuid);
+    if (!b) {
+      b = { uuid, name: name ?? uuid, disposition: undefined, damage: 0, healing: 0, damageTaken: 0,
+            kills: 0, hits: 0, misses: 0, nat20: 0, nat1: 0, crits: 0, fumbles: 0, maxHit: 0,
+            savesMade: 0, savesFailed: 0, conditionsInflicted: 0, score: 0 };
+      byActor.set(uuid, b);
+    }
+    if (name) b.name = name;
+    if (disposition != null) b.disposition = disposition;
+    return b;
+  };
+
+  let biggestHit = null; // { value, sourceName, itemName, targetName, round }
+  let partyDamage = 0, enemyDamage = 0;
+  const killEvents = [];
+  const reviveEvents = [];
+  const damageByType = {};      // type -> total dealt
+  const conditionCounts = {};   // label -> count
+
+  for (const ev of events) {
+    const src = bucket(ev.sourceUuid, ev.sourceName, ev.sourceDisposition);
+
+    if (ev.kind === "attack" || ev.kind === "spell" || ev.kind === "damage") {
+      if (src) {
+        if (ev.hit === true) src.hits += 1;
+        else if (ev.hit === false) src.misses += 1;
+        // Prefer the natural die; fall back to crit/fumble only when the die is unknown.
+        if (ev.d20 === 20 || (ev.d20 == null && ev.crit)) src.nat20 += 1;
+        if (ev.d20 === 1 || (ev.d20 == null && ev.fumble)) src.nat1 += 1;
+        // Critical hits / fumbles as their own metric (a crit can be an expanded-range non-20).
+        if (ev.crit) src.crits += 1;
+        if (ev.fumble) src.fumbles += 1;
+      }
+      const dmg = ev.totalDamage ?? 0;
+      if (dmg > 0) {
+        if (src) src.damage += dmg;
+        const single = ev.maxSingleHit ?? dmg;   // largest single-target hit, not the AoE sum
+        if (src && single > src.maxHit) src.maxHit = single;
+        if (!biggestHit || single > biggestHit.value) {
+          biggestHit = { value: single, sourceName: ev.sourceName, itemName: ev.itemName, targetName: ev.targets?.length === 1 ? ev.targets[0]?.name : undefined, round: ev.round, cpr: !!ev.cpr };
+        }
+        for (const [type, n] of Object.entries(ev.damageByType ?? {})) damageByType[type] = (damageByType[type] ?? 0) + n;
+      } else if (dmg < 0 && src) {
+        src.healing += -dmg;
+      }
+      // Damage taken, per target (drives the Tank award; disposition lets us scope to allies).
+      for (const t of ev.damageByTarget ?? []) {
+        const tb = bucket(t.uuid, t.name, t.disposition);
+        if (tb && (t.amount ?? 0) > 0) tb.damageTaken += t.amount;
+      }
+    }
+
+    if (ev.kind === "heal" && src) src.healing += Math.abs(ev.totalDamage ?? 0);
+
+    if (ev.kind === "kill") {
+      killEvents.push(ev);
+      if (src) src.kills += 1;
+    }
+
+    if (ev.kind === "revive") reviveEvents.push(ev);
+
+    if (ev.kind === "save" && src) {
+      if (ev.saved === true) src.savesMade += 1;
+      else if (ev.saved === false) src.savesFailed += 1;
+    }
+
+    if (ev.kind === "condition") {
+      if (src) src.conditionsInflicted += 1;
+      const label = ev.conditionLabel ?? ev.conditionId;
+      if (label) conditionCounts[label] = (conditionCounts[label] ?? 0) + 1;
+    }
+
+    // Damage *dealt by* each side, keyed on the source's disposition (lines up with the per-actor
+    // totals). Sources with no clear allegiance (neutral, environment) count toward neither.
+    if ((ev.totalDamage ?? 0) > 0) {
+      if (ev.sourceDisposition === 1) partyDamage += ev.totalDamage;
+      else if (ev.sourceDisposition === -1) enemyDamage += ev.totalDamage;
+    }
+  }
+
+  for (const b of byActor.values()) {
+    b.score = b.damage * MVP_WEIGHTS.damage + b.kills * MVP_WEIGHTS.kill
+      + b.savesMade * MVP_WEIGHTS.clutchSave + b.healing * MVP_WEIGHTS.heal;
+  }
+
+  const actors = [...byActor.values()];
+  // Most "party" awards prefer allies (disposition 1); fall back to everyone if disposition is unknown.
+  const friendly = actors.filter(a => a.disposition === 1);
+  const pool = friendly.length ? friendly : actors;
+  const topOf = (arr, key) => arr.filter(a => (a[key] ?? 0) > 0).sort((a, b) => b[key] - a[key])[0] ?? null;
+
+  const mvp = topOf(pool, "score");
+  const tank = topOf(pool, "damageTaken");
+  const healer = topOf(pool, "healing");
+  const luckiest = topOf(pool, "nat20");
+  const unluckiest = topOf(pool, "nat1");
+  const whiffer = topOf(pool, "misses");
+  const ironWill = topOf(pool, "savesMade");
+  const doomed = topOf(pool, "savesFailed");
+  const crowdControl = topOf(pool, "conditionsInflicted");
+
+  const firstKill = killEvents.find(k => !k.unattributed && k.sourceName) ?? null;
+  const firstBlood = firstKill ? { name: firstKill.sourceName, targetName: firstKill.targets?.[0]?.name, round: firstKill.round } : null;
+
+  // Multikill — most kills by one source within a single round (>= 2).
+  const perSourceRound = {};
+  for (const k of killEvents) {
+    if (k.unattributed || !k.sourceUuid) continue;
+    const key = `${k.sourceUuid}|${k.round ?? 0}`;
+    (perSourceRound[key] ??= { name: k.sourceName, round: k.round, count: 0 }).count += 1;
+  }
+  const bestMulti = Object.values(perSourceRound).sort((a, b) => b.count - a.count)[0];
+  const multikill = bestMulti && bestMulti.count >= 2 ? bestMulti : null;
+
+  const topType = Object.entries(damageByType).sort((a, b) => b[1] - a[1])[0];
+  const topDamageType = topType ? { type: topType[0], value: Math.round(topType[1]) } : null;
+  const conditions = Object.entries(conditionCounts).sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count }));
+
+  const endState = encounter?.endState ?? [];
+  const killMeta = killEvents.map(k => {
+    const t = k.targets?.[0] ?? {};
+    return {
+      sourceUuid: k.sourceUuid, sourceName: k.sourceName,
+      targetUuid: t.uuid, targetName: t.name, targetDisposition: t.disposition,
+      itemName: k.itemName, round: k.round, cpr: !!k.cpr,
+      unattributed: k.unattributed ?? !k.sourceName,
+      fatal: isFatal(t.uuid)
+    };
+  });
+
+  return {
+    rounds: encounter?.rounds ?? 0,
+    eventCount: events.length,
+    partyDamage, enemyDamage,
+    mvp: mvp && (mvp.score > 0) ? { name: mvp.name, score: Math.round(mvp.score), damage: Math.round(mvp.damage), kills: mvp.kills } : null,
+    biggestHit,
+    kills: killMeta,
+    foeDeaths: killMeta.filter(k => k.fatal && k.targetDisposition === -1).length,
+    partyLosses: killMeta.filter(k => k.fatal && k.targetDisposition === 1).map(k => k.targetName).filter(Boolean),
+    // Went down and got back up: narrated as a near miss, never as a casualty.
+    knockdowns: killMeta.filter(k => !k.fatal).map(k => ({ name: k.targetName, disposition: k.targetDisposition, round: k.round })).filter(k => k.name),
+    revives: reviveEvents.map(r => ({ sourceName: r.sourceName, targetName: r.targets?.[0]?.name, itemName: r.itemName, round: r.round, unattributed: !!r.unattributed })),
+    endState: endState.length ? endState : undefined,
+    stillDown: endState.filter(e => e.disposition === 1 && (e.dead || e.hp <= 0)).map(e => e.name).filter(Boolean),
+    partyStanding: endState.filter(e => e.disposition === 1 && !e.dead && e.hp > 0).map(e => e.name).filter(Boolean),
+    luckiest: luckiest ? { name: luckiest.name, nat20: luckiest.nat20 } : null,
+    unluckiest: unluckiest ? { name: unluckiest.name, nat1: unluckiest.nat1 } : null,
+    whiffer: whiffer ? { name: whiffer.name, misses: whiffer.misses } : null,
+    tank: tank ? { name: tank.name, damageTaken: Math.round(tank.damageTaken) } : null,
+    healer: healer ? { name: healer.name, healing: Math.round(healer.healing) } : null,
+    ironWill: ironWill ? { name: ironWill.name, saves: ironWill.savesMade } : null,
+    doomed: doomed ? { name: doomed.name, fails: doomed.savesFailed } : null,
+    crowdControl: crowdControl ? { name: crowdControl.name, conditions: crowdControl.conditionsInflicted } : null,
+    firstBlood, multikill, topDamageType, conditions,
+    perActor: actors.map(a => ({ uuid: a.uuid, name: a.name, damage: Math.round(a.damage), healing: Math.round(a.healing), damageTaken: Math.round(a.damageTaken), kills: a.kills, hits: a.hits, misses: a.misses, nat20: a.nat20, nat1: a.nat1, crits: a.crits, fumbles: a.fumbles, maxHit: Math.round(a.maxHit), savesMade: a.savesMade, savesFailed: a.savesFailed, conditionsInflicted: a.conditionsInflicted }))
+  };
+}
