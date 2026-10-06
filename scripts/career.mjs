@@ -16,7 +16,7 @@ export async function recordCareer(summary, encounterId) {
   if (!game.user?.isGM) return;
   const rounds = summary?.rounds ?? 0;
   const now = Date.now();
-  for (const row of summary?.perActor ?? []) {
+  for (const row of rowsByActor(summary?.perActor)) {
     if (!row.uuid) continue;
     const actor = await fromUuid(row.uuid);
     if (!actor?.hasPlayerOwner) continue;                     // player characters only
@@ -45,6 +45,21 @@ export async function recordCareer(summary, encounterId) {
       lastEncounterId: encounterId
     });
   }
+}
+
+const SUMMED = ["damage", "damageTaken", "healing", "kills", "hits", "misses", "nat20", "nat1", "crits", "fumbles", "savesMade", "savesFailed", "conditionsInflicted"];
+
+/** One row per actor: an actor with several tokens in the fight has a row per token in the summary. */
+function rowsByActor(perActor) {
+  const byUuid = new Map();
+  for (const row of perActor ?? []) {
+    if (!row.uuid) continue;
+    const prev = byUuid.get(row.uuid);
+    if (!prev) { byUuid.set(row.uuid, { ...row }); continue; }
+    for (const k of SUMMED) prev[k] = (prev[k] ?? 0) + (row[k] ?? 0);
+    prev.maxHit = Math.max(prev.maxHit ?? 0, row.maxHit ?? 0);
+  }
+  return [...byUuid.values()];
 }
 
 /** Career records for every player-owned actor that has one, for the leaderboard view. */

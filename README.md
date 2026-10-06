@@ -19,6 +19,7 @@ What works:
 - Captures one rich event per resolved midi workflow (`midi-qol.RollComplete`); kills attributed to
   the workflow's actor from `damageList`, with overkill capped to HP actually removed.
 - Captures genuine out-of-band damage/healing (`dnd5e.applyDamage`), skipping midi's own workflow damage.
+- One encounter per started combat, aggregated by the active GM only.
 - Recap card at `deleteCombat`: MVP, biggest hit, luckiest/unluckiest, killing blows, party-vs-foe damage.
 - **History ring buffer** (world setting): the last N encounters are persisted and survive reloads.
 - **Chronicle Browser** (ApplicationV2): list/expand past encounters, re-post to chat, delete, clear all.
@@ -39,7 +40,9 @@ What works:
 
 ## Build
 
-Buildless ESM — Foundry loads `scripts/*.mjs` directly; no toolchain required. The design doc
+Buildless ESM — Foundry loads `scripts/*.mjs` directly; no toolchain required.
+
+Tests: `node --test tests/*.test.mjs` runs the award-engine unit tests (no Foundry needed). The design doc
 describes the eventual TypeScript + esbuild migration once the module grows (persistence, apps).
 
 ## Layout
@@ -50,6 +53,8 @@ scripts/capture.mjs          event builders (workflow / kills / applyDamage)
 scripts/aggregator.mjs        GM-side encounter state, dedup, recap, history persist, journal
 scripts/summarize.mjs         pure award engine (events -> summary)
 scripts/history.mjs           history ring buffer (world-setting CRUD)
+scripts/journal.mjs           campaign chronicle journal (shared page append)
+scripts/ticker.mjs            live-ticker state and broadcast
 scripts/career.mjs            per-actor lifetime stats (actor-flag CRUD)
 scripts/ai.mjs                AI narrative (provider dispatch + journal write)
 scripts/ChronicleBrowser.mjs  ApplicationV2 history browser

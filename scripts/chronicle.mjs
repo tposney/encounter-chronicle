@@ -3,7 +3,7 @@
 
 import { MODULE_ID, registerSettings, settings } from "./settings.mjs";
 import { eventFromWorkflow, killsFromWorkflow, revivesFromWorkflow, savesFromWorkflow, eventFromApplyDamage, eventFromDeath, eventFromRevive, eventFromCondition } from "./capture.mjs";
-import { isGM, openEncounter, closeEncounter, markRound, recordEvent, recoverOrOpen, flushActiveToLocalStorage } from "./aggregator.mjs";
+import { isActiveGM, openEncounter, closeEncounter, markRound, recordEvent, recordRemoteEvent, recoverOrOpen, flushActiveToLocalStorage } from "./aggregator.mjs";
 import { ChronicleBrowser } from "./ChronicleBrowser.mjs";
 import { CareerSheet } from "./CareerSheet.mjs";
 import { LiveTicker } from "./LiveTicker.mjs";
@@ -16,7 +16,7 @@ let ticker = null;
 
 function shouldShowTicker() {
   const mode = settings.liveTicker;
-  if (mode === "gm") return isGM();
+  if (mode === "gm") return !!game.user?.isGM;
   return mode === "everyone";
 }
 
@@ -34,17 +34,22 @@ function closeTicker() {
 export function openBrowser() { return new ChronicleBrowser().render(true); }
 export function openCareer() { return new CareerSheet().render(true); }
 
-/** Route a built event to the GM aggregator (directly if GM, else over the wire). */
+/** Route a built event to the active GM's aggregator (directly if that is this client). */
 function emit(event) {
   if (!event || !settings.enabled) return;
-  if (isGM()) recordEvent(event);
-  else socket?.executeAsGM("recordEvent", event);
+  if (isActiveGM()) return recordEvent(event);
+  const gm = game.users?.activeGM;
+  if (gm && socket) socket.executeAsUser("recordEvent", gm.id, event).catch(err => console.error(`${MODULE_ID} | event forward failed`, err));
 }
 
 Hooks.once("init", () => {
   registerSettings();
-  // {{ecPlural n "kill" "kills"}} -> "kill" when n === 1, else "kills".
-  Handlebars.registerHelper("ecPlural", (n, singular, plural) => (Number(n) === 1 ? singular : plural));
+  // {{ecPlural n "EC.unit.kill"}} -> the EC.unit.kill.one / .other string for n, by the language's plural rules.
+  Handlebars.registerHelper("ecPlural", (n, key) => {
+    const form = game.i18n.pluralRules?.select(Number(n)) ?? (Number(n) === 1 ? "one" : "other");
+    const exact = `${key}.${form}`;
+    return game.i18n.has(exact) ? game.i18n.localize(exact) : game.i18n.localize(`${key}.other`);
+  });
   game.settings.registerMenu(MODULE_ID, "browser", {
     name: "EC.settings.browser.name",
     label: "EC.settings.browser.label",
@@ -70,7 +75,7 @@ Hooks.once("ready", async () => {
   await foundry.applications.handlebars.loadTemplates([`modules/${MODULE_ID}/templates/recap-card.hbs`]);
   // Recover an in-progress encounter that a reload/crash would otherwise have lost (falls back to a
   // fresh open, or does nothing if there's no combat and nothing to recover).
-  if (settings.enabled && isGM()) await recoverOrOpen(game.combat);
+  if (settings.enabled && isActiveGM()) await recoverOrOpen();
   if (settings.enabled && game.combat?.started) openTicker();
   // Capture the final state synchronously as the page unloads (localStorage; async writes won't finish).
   window.addEventListener("pagehide", () => flushActiveToLocalStorage());
@@ -84,9 +89,16 @@ Hooks.once("socketlib.ready", () => {
   // socketlib is a required relationship; guard anyway.
   if (globalThis.socketlib) {
     socket = globalThis.socketlib.registerModule(MODULE_ID);
-    socket.register("recordEvent", recordEvent);   // executed on the GM
-    socket.register("tick", setTick);               // GM -> players: live ticker updates
-    setBroadcaster((summary) => socket.executeForOthers("tick", summary));
+    socket.register("recordEvent", recordRemoteEvent);   // executed on the active GM
+    socket.register("tick", setTick);                     // active GM -> others: live ticker updates
+    // GMs get the full running summary; players a reduced one (party rows only).
+    setBroadcaster((gmSummary, playerSummary) => {
+      const others = (game.users ?? []).filter(u => u.active && !u.isSelf);
+      const gms = others.filter(u => u.isGM).map(u => u.id);
+      const players = settings.liveTicker === "everyone" ? others.filter(u => !u.isGM).map(u => u.id) : [];
+      if (gms.length) socket.executeForUsers("tick", gms, gmSummary);
+      if (players.length) socket.executeForUsers("tick", players, playerSummary);
+    });
   }
 });
 
@@ -103,7 +115,7 @@ Hooks.on("midi-qol.RollComplete", (workflow) => {
 
 // --- Conditions: a status effect applied to an actor during combat (best-effort attribution). ---
 Hooks.on("createActiveEffect", (effect) => {
-  if (!settings.enabled || !isGM() || !game.combat?.started) return;
+  if (!settings.enabled || !isActiveGM()) return;
   if (!effect?.statuses?.size) return;
   try { emit(eventFromCondition(effect)); }
   catch (err) { console.error(`${MODULE_ID} | condition capture failed`, err); }
@@ -118,16 +130,23 @@ Hooks.on("dnd5e.applyDamage", (actor, amount, options) => {
   catch (err) { console.error(`${MODULE_ID} | applyDamage capture failed`, err); }
 });
 
-// Out-of-band deaths: an actor dropped to <=0 HP by something other than midi (manual edit,
-// region/environment). preUpdateActor still sees the old HP, so we can detect the crossing.
-// Skip midi-driven updates (options.midi) — those are already captured via RollComplete — and
-// only track during an active combat so out-of-combat HP edits don't accumulate forever.
+// Out-of-band deaths and recoveries: an actor crossing 0 HP by something other than midi (manual
+// edit, region/environment). preUpdateActor runs only on the client making the update, which may be
+// a player, so it records the old HP in the update options; updateActor, which runs on every client,
+// then lets the active GM detect the crossing. midi-driven updates (options.midi) are skipped — those
+// are captured via RollComplete. Capture only happens during a started combat (see capture.mjs).
+const HP_PATH = "system.attributes.hp.value";
 Hooks.on("preUpdateActor", (actor, changes, options) => {
-  if (!settings.enabled || !isGM() || options?.midi) return;
-  if (!game.combat?.started) return;
-  const newHP = foundry.utils.getProperty(changes, "system.attributes.hp.value");
-  if (newHP === undefined) return;
-  const oldHP = actor.system?.attributes?.hp?.value ?? 0;
+  if (!settings.enabled || options?.midi) return;
+  if (foundry.utils.getProperty(changes, HP_PATH) === undefined) return;
+  options[MODULE_ID] = { oldHP: actor.system?.attributes?.hp?.value ?? 0 };
+});
+
+Hooks.on("updateActor", (actor, changes, options) => {
+  if (!settings.enabled || !isActiveGM() || options?.midi) return;
+  const oldHP = options?.[MODULE_ID]?.oldHP;
+  const newHP = foundry.utils.getProperty(changes, HP_PATH);
+  if (oldHP === undefined || newHP === undefined) return;
   try {
     if (oldHP > 0 && newHP <= 0) emit(eventFromDeath(actor));
     else if (oldHP <= 0 && newHP > 0) emit(eventFromRevive(actor, newHP));
@@ -147,16 +166,18 @@ Hooks.on("getHeaderControlsActorSheetV2", (app, controls) => {
 
 // --- Combat structure (GM owns the encounter lifecycle) ---
 Hooks.on("combatStart", (combat) => {
-  if (!settings.enabled || !isGM()) return;
+  if (!settings.enabled || !isActiveGM()) return;
   openEncounter(combat);
 });
 
-Hooks.on("combatRound", (combat) => {
-  if (!settings.enabled || !isGM()) return;
-  markRound(combat?.round);
+// updateCombat rather than combatRound: combatRound fires before the round changes, and only on the
+// client that advanced it (often a player ending their turn).
+Hooks.on("updateCombat", (combat, changes) => {
+  if (!settings.enabled || !isActiveGM() || !("round" in (changes ?? {}))) return;
+  markRound(combat);
 });
 
 Hooks.on("deleteCombat", (combat) => {
-  if (!settings.enabled || !isGM()) return;
+  if (!settings.enabled || !isActiveGM()) return;
   closeEncounter(combat).catch(err => console.error(`${MODULE_ID} | recap failed`, err));
 });

@@ -1,5 +1,6 @@
-// Shared live-ticker state: the latest running summary of the active encounter. The GM computes it
-// as events arrive (aggregator) and may broadcast it to players; the LiveTicker app renders it.
+// Shared live-ticker state: the latest running summary of the viewed combat's encounter. The active
+// GM computes it as events arrive (aggregator) and sends it to the other clients; the LiveTicker app
+// renders it.
 
 export const TICK_HOOK = "encounter-chronicle.tick";
 
@@ -14,6 +15,7 @@ export function setTick(summary) {
 
 export function getTick() { return latest; }
 
-/** Chronicle registers how to push a tick to other clients (socket); aggregator calls broadcastTick. */
+/** Chronicle registers how to push ticks to other clients (socket); aggregator calls broadcastTick
+ *  with the full summary for GMs and a reduced one for players. */
 export function setBroadcaster(fn) { broadcaster = fn; }
-export function broadcastTick(summary) { broadcaster?.(summary); }
+export function broadcastTick(gmSummary, playerSummary) { broadcaster?.(gmSummary, playerSummary); }

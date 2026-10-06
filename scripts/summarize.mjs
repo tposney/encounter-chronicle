@@ -19,16 +19,32 @@ export function summarize(encounter, weights) {
     if (!end) return true;            // gone from the field (or no snapshot) — treat as a death
     return end.dead || end.hp <= 0;
   };
-  const byActor = new Map(); // uuid -> { name, damage, healing, kills, downsCaused, hits, misses, nat20, nat1, clutchSaves, score }
+  // An actor fighting with several tokens (five tokens of one linked goblin actor) is counted per
+  // token; otherwise per actor, so events that only know the actor (conditions) still land in the
+  // same row. `uuid` stays the actor's, for career stats.
+  const tokensByActor = new Map();
+  const noteToken = (uuid, tokenUuid) => {
+    if (!uuid || !tokenUuid) return;
+    if (!tokensByActor.has(uuid)) tokensByActor.set(uuid, new Set());
+    tokensByActor.get(uuid).add(tokenUuid);
+  };
+  for (const ev of events) {
+    noteToken(ev.sourceUuid, ev.sourceTokenUuid);
+    for (const t of [...(ev.targets ?? []), ...(ev.damageByTarget ?? [])]) noteToken(t.uuid, t.tokenUuid);
+  }
+  const keyFor = (uuid, tokenUuid) => ((tokensByActor.get(uuid)?.size ?? 0) > 1 ? (tokenUuid ?? uuid) : uuid);
 
-  const bucket = (uuid, name, disposition) => {
+  const byActor = new Map(); // key -> { uuid, name, damage, healing, kills, hits, misses, nat20, nat1, score, ... }
+
+  const bucket = (uuid, name, disposition, tokenUuid) => {
     if (!uuid) return null;
-    let b = byActor.get(uuid);
+    const key = keyFor(uuid, tokenUuid);
+    let b = byActor.get(key);
     if (!b) {
-      b = { uuid, name: name ?? uuid, disposition: undefined, damage: 0, healing: 0, damageTaken: 0,
+      b = { key, uuid, name: name ?? uuid, disposition: undefined, damage: 0, healing: 0, damageTaken: 0,
             kills: 0, hits: 0, misses: 0, nat20: 0, nat1: 0, crits: 0, fumbles: 0, maxHit: 0,
             savesMade: 0, savesFailed: 0, conditionsInflicted: 0, score: 0 };
-      byActor.set(uuid, b);
+      byActor.set(key, b);
     }
     if (name) b.name = name;
     if (disposition != null) b.disposition = disposition;
@@ -43,7 +59,7 @@ export function summarize(encounter, weights) {
   const conditionCounts = {};   // label -> count
 
   for (const ev of events) {
-    const src = bucket(ev.sourceUuid, ev.sourceName, ev.sourceDisposition);
+    const src = bucket(ev.sourceUuid, ev.sourceName, ev.sourceDisposition, ev.sourceTokenUuid);
 
     if (ev.kind === "attack" || ev.kind === "spell" || ev.kind === "damage") {
       if (src) {
@@ -62,7 +78,7 @@ export function summarize(encounter, weights) {
         const single = ev.maxSingleHit ?? dmg;   // largest single-target hit, not the AoE sum
         if (src && single > src.maxHit) src.maxHit = single;
         if (!biggestHit || single > biggestHit.value) {
-          biggestHit = { value: single, sourceName: ev.sourceName, itemName: ev.itemName, targetName: ev.targets?.length === 1 ? ev.targets[0]?.name : undefined, round: ev.round, cpr: !!ev.cpr };
+          biggestHit = { value: single, sourceName: ev.sourceName, sourceDisposition: ev.sourceDisposition, itemName: ev.itemName, targetName: ev.targets?.length === 1 ? ev.targets[0]?.name : undefined, round: ev.round, cpr: !!ev.cpr };
         }
         for (const [type, n] of Object.entries(ev.damageByType ?? {})) damageByType[type] = (damageByType[type] ?? 0) + n;
       } else if (dmg < 0 && src) {
@@ -70,7 +86,7 @@ export function summarize(encounter, weights) {
       }
       // Damage taken, per target (drives the Tank award; disposition lets us scope to allies).
       for (const t of ev.damageByTarget ?? []) {
-        const tb = bucket(t.uuid, t.name, t.disposition);
+        const tb = bucket(t.uuid, t.name, t.disposition, t.tokenUuid);
         if (tb && (t.amount ?? 0) > 0) tb.damageTaken += t.amount;
       }
     }
@@ -177,6 +193,6 @@ export function summarize(encounter, weights) {
     doomed: doomed ? { name: doomed.name, fails: doomed.savesFailed } : null,
     crowdControl: crowdControl ? { name: crowdControl.name, conditions: crowdControl.conditionsInflicted } : null,
     firstBlood, multikill, topDamageType, conditions,
-    perActor: actors.map(a => ({ uuid: a.uuid, name: a.name, damage: Math.round(a.damage), healing: Math.round(a.healing), damageTaken: Math.round(a.damageTaken), kills: a.kills, hits: a.hits, misses: a.misses, nat20: a.nat20, nat1: a.nat1, crits: a.crits, fumbles: a.fumbles, maxHit: Math.round(a.maxHit), savesMade: a.savesMade, savesFailed: a.savesFailed, conditionsInflicted: a.conditionsInflicted }))
+    perActor: actors.map(a => ({ uuid: a.uuid, key: a.key, name: a.name, disposition: a.disposition, damage: Math.round(a.damage), healing: Math.round(a.healing), damageTaken: Math.round(a.damageTaken), kills: a.kills, hits: a.hits, misses: a.misses, nat20: a.nat20, nat1: a.nat1, crits: a.crits, fumbles: a.fumbles, maxHit: Math.round(a.maxHit), savesMade: a.savesMade, savesFailed: a.savesFailed, conditionsInflicted: a.conditionsInflicted }))
   };
 }

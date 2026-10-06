@@ -1,6 +1,25 @@
 # Changelog
 
 ## [Unreleased]
+* Fixed: rolls made outside combat were recorded, and after a GM reload could post a combat recap for them. Only events during a started combat are captured.
+* Fixed: with more than one GM connected, every GM posted the recap, wrote history and added career stats. Only the active GM aggregates; other GMs forward events like players.
+* Fixed: two combats running at once overwrote each other's encounter. Each started combat has its own encounter, and ending one combat closes only its own.
+* Fixed: a player changing HP across 0 outside midi (manual edit) was not recorded as a down or a recovery.
+* Fixed: the round count lagged one round behind (the live ticker showed round 1 during round 2), and rounds advanced by a player ending their turn were not counted. Rounds are now tracked from the combat update on the active GM.
+* Fixed: damage outside midi (manual, region, macro) did not count toward damage taken, and lost the target's side for linked actors.
+* Events forwarded to the GM over the socket are checked for shape and size before being recorded.
+* A custom (OpenAI-compatible) AI endpoint no longer needs an API key to count as configured, so session recaps use it.
+* AI requests time out after 2 minutes.
+* Career stat reset buttons are shown only to the GM.
+* An actor with several tokens in one fight (copies of a linked creature) gets a row per token; career stats still add up per actor.
+* The in-progress encounter is snapshotted to the active GM's localStorage instead of a world setting, which was sent to every client every few seconds. It is cleared only once the encounter is saved to history. A snapshot left by 0.8.x is recovered once on upgrade.
+* The minimum-rounds setting now only skips the chat recap; short fights are still kept in the history and career stats.
+* Live ticker: updates at most twice a second, and players see only the party's rows (and the biggest hit only when a party member struck it), so hidden foes' names aren't revealed.
+* The event list in a stored AI brief is capped, keeping long fights' history records a reasonable size.
+* New setting: MVP weight for a save made (was fixed at 15).
+* Default AI model is now `claude-sonnet-5`.
+* Remaining English text in the recap card, browser and settings choices moved to the language file.
+* Unit tests for the award engine: `node --test tests/*.test.mjs`.
 * Recoveries (0 -> positive HP) are captured as `revive` events, and combat end snapshots every combatant's final HP and dead/unconscious status. A drop to 0 still counts as a kill; the closing state decides who actually stayed down.
 * AI brief states who went down and got back up and who was standing at the end, and no longer reports recovered party members as casualties.
 * AI system prompt: dropping to 0 is not dying, and the stated closing state may not be contradicted.

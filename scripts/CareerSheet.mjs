@@ -39,6 +39,7 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
   async _prepareContext(options) {
     const ctx = await super._prepareContext(options);
     const careers = getPartyCareers().sort((a, b) => (b.damageDealt ?? 0) - (a.damageDealt ?? 0));
+    ctx.isGM = !!game.user?.isGM;   // resets are GM-only: players open this from their own sheet
     if (this.actorId) {
       const c = careers.find(x => x.actorId === this.actorId);
       ctx.isDetail = true;
@@ -70,7 +71,7 @@ export class CareerSheet extends HandlebarsApplicationMixin(ApplicationV2) {
 
   static async #onResetOne(event, target) {
     const actorId = target.dataset.actorId;
-    const name = target.dataset.actorName || "this character";
+    const name = target.dataset.actorName || game.i18n.localize("EC.career.thisCharacter");
     const ok = await foundry.applications.api.DialogV2.confirm({
       window: { title: game.i18n.localize("EC.career.reset") },
       content: `<p>${game.i18n.format("EC.career.resetOneConfirm", { name })}</p>`

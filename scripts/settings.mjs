@@ -47,6 +47,10 @@ export function registerSettings() {
     name: "EC.settings.scoreWeightKill.name", hint: "EC.settings.scoreWeightKill.hint",
     scope: "world", config: true, type: Number, default: 25
   });
+  game.settings.register(MODULE_ID, "scoreWeightSave", {
+    name: "EC.settings.scoreWeightSave.name", hint: "EC.settings.scoreWeightSave.hint",
+    scope: "world", config: true, type: Number, default: 15
+  });
   game.settings.register(MODULE_ID, "scoreWeightHeal", {
     name: "EC.settings.scoreWeightHeal.name", hint: "EC.settings.scoreWeightHeal.hint",
     scope: "world", config: true, type: Number, default: 0.5
@@ -67,11 +71,11 @@ export function registerSettings() {
   game.settings.register(MODULE_ID, "aiProvider", {
     name: "EC.settings.aiProvider.name", hint: "EC.settings.aiProvider.hint",
     scope: "world", config: true, type: String, default: "anthropic",
-    choices: { anthropic: "Anthropic (Claude)", ollama: "Ollama (local)", custom: "Custom (OpenAI-compatible)" }
+    choices: { anthropic: "EC.settings.aiProvider.anthropic", ollama: "EC.settings.aiProvider.ollama", custom: "EC.settings.aiProvider.custom" }
   });
   game.settings.register(MODULE_ID, "aiModel", {
     name: "EC.settings.aiModel.name", hint: "EC.settings.aiModel.hint",
-    scope: "world", config: true, type: String, default: "claude-sonnet-4-6"
+    scope: "world", config: true, type: String, default: "claude-sonnet-5"
   });
   game.settings.register(MODULE_ID, "aiEndpoint", {
     name: "EC.settings.aiEndpoint.name", hint: "EC.settings.aiEndpoint.hint",
@@ -85,7 +89,7 @@ export function registerSettings() {
   game.settings.register(MODULE_ID, "aiTone", {
     name: "EC.settings.aiTone.name", hint: "EC.settings.aiTone.hint",
     scope: "world", config: true, type: String, default: "heroic",
-    choices: { heroic: "Heroic", gritty: "Gritty", dramatic: "Dramatic", comedic: "Comedic" }
+    choices: { heroic: "EC.settings.aiTone.heroic", gritty: "EC.settings.aiTone.gritty", dramatic: "EC.settings.aiTone.dramatic", comedic: "EC.settings.aiTone.comedic" }
   });
   game.settings.register(MODULE_ID, "aiLength", {
     name: "EC.settings.aiLength.name", hint: "EC.settings.aiLength.hint",
@@ -102,7 +106,8 @@ export function registerSettings() {
     scope: "world", config: false, type: Number, default: 0
   });
 
-  // Throttled snapshot of the in-progress encounter, so a GM reload/crash mid-combat doesn't lose it.
+  // Snapshot of the in-progress encounter written by 0.8.x. Snapshots now go to the active GM's
+  // localStorage; this is only read once on upgrade (aggregator readSnapshot) and then cleared.
   game.settings.register(MODULE_ID, "activeSnapshot", {
     scope: "world", config: false, type: Object, default: null
   });
@@ -127,6 +132,7 @@ export const settings = {
     return {
       damage: game.settings.get(MODULE_ID, "scoreWeightDamage"),
       kill: game.settings.get(MODULE_ID, "scoreWeightKill"),
+      clutchSave: game.settings.get(MODULE_ID, "scoreWeightSave"),
       heal: game.settings.get(MODULE_ID, "scoreWeightHeal")
     };
   }

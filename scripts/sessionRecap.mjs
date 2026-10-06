@@ -3,7 +3,8 @@
 
 import { MODULE_ID, settings } from "./settings.mjs";
 import { getHistory } from "./history.mjs";
-import { callLLM, aiConfigured, proseToHtml, appendChronicleJournalPage } from "./ai.mjs";
+import { callLLM, aiConfigured, proseToHtml } from "./ai.mjs";
+import { appendChronicleJournalPage } from "./journal.mjs";
 
 const MARKER = "lastSessionRecapTs";
 

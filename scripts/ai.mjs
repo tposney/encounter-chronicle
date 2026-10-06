@@ -3,8 +3,12 @@
 
 import { MODULE_ID, settings } from "./settings.mjs";
 import { getEntry, updateEntry } from "./history.mjs";
+import { appendChronicleJournalPage } from "./journal.mjs";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+const REQUEST_TIMEOUT_MS = 120000;
+// The event part of a brief is capped so a long fight's record stays a reasonable size in history.
+const MAX_EVENT_CHARS = 12000;
 
 function systemPrompt() {
   const tone = settings.aiTone || "heroic";
@@ -77,13 +81,15 @@ export function buildBrief(enc) {
 
   // Collapse runs of identical events — a ticking aura can emit the same line dozens of times,
   // drowning the round and eating the event budget.
-  let round = null, pending = null, pendingCount = 0;
+  let round = null, pending = null, pendingCount = 0, eventChars = 0, truncated = false;
+  const push = (line) => { eventChars += line.length + 1; lines.push(line); };
   const flush = () => {
-    if (pending) lines.push(pendingCount > 1 ? `- ${pending.replace(/\.$/, "")} ×${pendingCount}.` : `- ${pending}`);
+    if (pending) push(pendingCount > 1 ? `- ${pending.replace(/\.$/, "")} ×${pendingCount}.` : `- ${pending}`);
     pending = null; pendingCount = 0;
   };
   for (const e of (enc.events ?? []).slice(0, 400)) {
-    if (e.round !== round) { flush(); round = e.round; lines.push(`Round ${round ?? "?"}:`); }
+    if (eventChars > MAX_EVENT_CHARS) { truncated = true; break; }
+    if (e.round !== round) { flush(); round = e.round; push(`Round ${round ?? "?"}:`); }
     const d = describeEvent(e);
     if (!d) continue;
     if (d === pending) { pendingCount++; continue; }
@@ -91,6 +97,7 @@ export function buildBrief(enc) {
     pending = d; pendingCount = 1;
   }
   flush();
+  if (truncated) lines.push(`(The rest of the fight's events are omitted; the totals below cover all of it.)`);
 
   const split = deathSplitLine(s, new Set(allies));
   lines.push(...summaryLines(s, !!split));
@@ -207,6 +214,7 @@ async function callAnthropic(system, brief) {
   if (!key) throw new Error("No Anthropic API key set");
   const res = await fetch(ANTHROPIC_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: {
       "content-type": "application/json",
       "x-api-key": key,
@@ -224,6 +232,7 @@ async function callOllama(system, brief) {
   const base = settings.aiEndpoint || "http://localhost:11434";
   const res = await fetch(`${base.replace(/\/$/, "")}/api/chat`, {
     method: "POST",
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model: settings.aiModel, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
   });
@@ -239,6 +248,7 @@ async function callCustom(system, brief) {
   if (settings.aiApiKey) headers.authorization = `Bearer ${settings.aiApiKey}`;
   const res = await fetch(url, {
     method: "POST", headers,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     body: JSON.stringify({ model: settings.aiModel, max_tokens: 1024, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
   });
   if (!res.ok) throw new Error(`Custom ${res.status}: ${(await res.text()).slice(0, 300)}`);
@@ -255,9 +265,14 @@ export async function callLLM(system, content) {
   }
 }
 
-/** Whether the current provider can be called (Ollama is local; others need a key). */
+/** Whether the current provider can be called: Ollama is local, a custom endpoint needs its URL
+ *  (a local OpenAI-compatible server may need no key), Anthropic needs a key. */
 export function aiConfigured() {
-  return settings.aiProvider === "ollama" ? true : !!settings.aiApiKey;
+  switch (settings.aiProvider) {
+    case "ollama": return true;
+    case "custom": return !!settings.aiEndpoint;
+    default: return !!settings.aiApiKey;
+  }
 }
 
 export async function generateNarrative(enc) {
@@ -286,19 +301,6 @@ function narrativePageHtml(prose, summary) {
   return `<div class="ec-journal-narrative">${proseToHtml(prose)}${facts}</div>`;
 }
 
-/** Append a page to the configured chronicle journal (created on demand). Returns the page uuid. */
-export async function appendChronicleJournalPage(title, html) {
-  const name = settings.journalName || "Campaign Chronicle";
-  let entry = game.journal?.getName(name);
-  if (!entry) entry = await JournalEntry.create({ name });
-  if (!entry) return null;
-  const [page] = await entry.createEmbeddedDocuments("JournalEntryPage", [{
-    name: title, type: "text",
-    text: { content: html, format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML }
-  }]);
-  return page?.uuid ?? null;
-}
-
 /** Rewrite a previously written narrative page in place, or append one if it is gone. */
 async function upsertNarrativePage(title, html, pageUuid) {
   if (pageUuid) {
@@ -313,13 +315,13 @@ async function upsertNarrativePage(title, html, pageUuid) {
 
 function narrativeTitle(record) {
   const when = record?.timestamp ? new Date(record.timestamp).toLocaleString() : "";
-  return `${record?.sceneName || "Encounter"}${when ? ` — ${when}` : ""}`;
+  return `${record?.sceneName || game.i18n.localize("EC.recap.encounter")}${when ? ` — ${when}` : ""}`;
 }
 
 /** Generate a narrative for a just-closed encounter, write it to the journal, and store it on the
  *  history record. Fire-and-forget; never throws into the caller. GM-only. */
 export async function narrateEncounter(enc, recordId) {
-  if (!settings.aiNarrative || !game.user?.isGM) return;
+  if (!settings.aiNarrative || !game.users?.activeGM?.isSelf) return;
   if (!(enc?.events?.length)) return;
   try {
     const prose = await generateNarrative(enc);

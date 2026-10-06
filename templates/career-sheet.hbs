@@ -9,7 +9,7 @@
         <span class="ec-detail-sub">{{detail.encounters}} {{localize "EC.career.encountersLong"}} · {{detail.rounds}} {{localize "EC.career.roundsLong"}}</span>
         {{#if detail.firstSeenLabel}}<span class="ec-detail-span">{{localize "EC.career.span"}}: {{detail.firstSeenLabel}} – {{detail.lastSeenLabel}}</span>{{/if}}
       </div>
-      <a class="ec-detail-reset" data-action="resetOne" data-actor-id="{{detail.actorId}}" data-actor-name="{{detail.name}}" data-tooltip="{{localize 'EC.career.reset'}}"><i class="fas fa-trash"></i></a>
+      {{#if @root.isGM}}<a class="ec-detail-reset" data-action="resetOne" data-actor-id="{{detail.actorId}}" data-actor-name="{{detail.name}}" data-tooltip="{{localize 'EC.career.reset'}}"><i class="fas fa-trash"></i></a>{{/if}}
     </header>
 
     <section class="ec-stat-group">
@@ -72,15 +72,17 @@
           <td>{{this.nat20}} / {{this.nat1}}</td>
           <td>{{this.crits}} / {{this.fumbles}}</td>
           <td>{{this.savesMade}} / {{this.savesFailed}}</td>
-          <td><a data-action="resetOne" data-actor-id="{{this.actorId}}" data-actor-name="{{this.name}}" data-tooltip="{{localize 'EC.career.reset'}}"><i class="fas fa-trash"></i></a></td>
+          <td>{{#if @root.isGM}}<a data-action="resetOne" data-actor-id="{{this.actorId}}" data-actor-name="{{this.name}}" data-tooltip="{{localize 'EC.career.reset'}}"><i class="fas fa-trash"></i></a>{{/if}}</td>
         </tr>
         {{/each}}
       </tbody>
     </table>
   </div>
+  {{#if isGM}}
   <footer class="ec-career-footer">
     <button type="button" data-action="resetAll"><i class="fas fa-trash"></i> {{localize "EC.career.resetAll"}}</button>
   </footer>
+  {{/if}}
   {{else}}
   <p class="ec-empty">{{localize "EC.career.empty"}}</p>
   {{/if}}

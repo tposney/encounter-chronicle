@@ -10,9 +10,33 @@ function now() {
   return game.time?.worldTime ?? 0;   // deterministic, survives reload
 }
 
-function combatMarker() {
-  const c = game.combat;
-  return c ? { round: c.round, turn: c.turn } : {};
+/** The started combat an actor is fighting in: the one listing it as a combatant, else the viewed
+ *  combat if that has started. Null outside combat — nothing is captured then. */
+export function combatFor(actor) {
+  const started = game.combats?.filter(c => c.started) ?? [];
+  if (actor) {
+    const own = started.find(c => c.getCombatantsByActor?.(actor)?.length);
+    if (own) return own;
+  }
+  return game.combat?.started ? game.combat : null;
+}
+
+function combatMarker(combat) {
+  return combat ? { combatId: combat.id, round: combat.round, turn: combat.turn } : {};
+}
+
+function tokenUuidOf(token) {
+  const doc = token?.document ?? token;
+  return doc?.uuid ?? undefined;
+}
+
+/** An actor's disposition: its token's when it has one (unlinked), else its prototype token's. */
+function dispositionOf(actor) {
+  return actor?.token?.disposition ?? actor?.prototypeToken?.disposition;
+}
+
+function actorTarget(actor) {
+  return { uuid: actor?.uuid, tokenUuid: actor?.token?.uuid, name: actor?.token?.name ?? actor?.name, disposition: dispositionOf(actor) };
 }
 
 function tokenList(set) {
@@ -20,7 +44,7 @@ function tokenList(set) {
   for (const t of set ?? []) {
     const doc = t?.document ?? t;
     const actor = t?.actor ?? doc?.actor;
-    out.push({ uuid: actor?.uuid ?? doc?.uuid, name: t?.name ?? doc?.name ?? actor?.name, disposition: doc?.disposition });
+    out.push({ uuid: actor?.uuid ?? doc?.uuid, tokenUuid: doc?.uuid, name: t?.name ?? doc?.name ?? actor?.name, disposition: doc?.disposition });
   }
   return out;
 }
@@ -53,16 +77,18 @@ function resolveTarget(entry, workflow) {
     const doc = t?.document ?? t;
     const actor = t?.actor ?? doc?.actor;
     if (doc?.uuid === entry.targetUuid || actor?.uuid === entry.actorUuid) {
-      return { uuid: actor?.uuid ?? doc?.uuid, name: t?.name ?? doc?.name, disposition: doc?.disposition };
+      return { uuid: actor?.uuid ?? doc?.uuid, tokenUuid: doc?.uuid, name: t?.name ?? doc?.name, disposition: doc?.disposition };
     }
   }
   const doc = entry.targetUuid ? fromUuidSync(entry.targetUuid) : null;     // token document
-  return { uuid: entry.actorUuid ?? entry.targetUuid, name: doc?.name, disposition: doc?.disposition };
+  return { uuid: entry.actorUuid ?? entry.targetUuid, tokenUuid: doc?.uuid, name: doc?.name, disposition: doc?.disposition };
 }
 
 /** Primary event from a resolved midi-qol Workflow (midi-qol.RollComplete). */
 export function eventFromWorkflow(workflow) {
   if (!workflow?.activity && !workflow?.item) return null;
+  const combat = combatFor(workflow.actor);
+  if (!combat) return null;
   const dl = Array.from(workflow.damageList ?? []);
   const hasAttack = !!workflow.activity?.hasAttack;
 
@@ -73,7 +99,7 @@ export function eventFromWorkflow(workflow) {
     totalApplied += amt;
     if (amt > maxSingle) maxSingle = amt;
     const tgt = resolveTarget(d, workflow);
-    damageByTarget.push({ uuid: tgt.uuid, name: tgt.name, disposition: tgt.disposition, amount: amt });
+    damageByTarget.push({ uuid: tgt.uuid, tokenUuid: tgt.tokenUuid, name: tgt.name, disposition: tgt.disposition, amount: amt });
   }
 
   let kind = "spell";
@@ -84,9 +110,10 @@ export function eventFromWorkflow(workflow) {
   return {
     id: foundry.utils.randomID(),
     ts: now(),
-    ...combatMarker(),
+    ...combatMarker(combat),
     kind,
     sourceUuid: workflow.actor?.uuid,
+    sourceTokenUuid: tokenUuidOf(workflow.token),
     sourceName: workflow.token?.name ?? workflow.actor?.name,
     sourceDisposition: workflow.token?.document?.disposition ?? workflow.token?.disposition,
     itemName: workflow.item?.name,
@@ -117,16 +144,18 @@ export function savesFromWorkflow(workflow) {
   const mk = (token, saved) => {
     const doc = token?.document ?? token;
     const actor = token?.actor ?? doc?.actor;
+    const combat = combatFor(actor);
+    if (!combat) return null;
     return {
-      id: foundry.utils.randomID(), ts: now(), ...combatMarker(), kind: "save", saved, ability, dc,
-      sourceUuid: actor?.uuid, sourceName: token?.name ?? doc?.name ?? actor?.name,
+      id: foundry.utils.randomID(), ts: now(), ...combatMarker(combat), kind: "save", saved, ability, dc,
+      sourceUuid: actor?.uuid, sourceTokenUuid: doc?.uuid, sourceName: token?.name ?? doc?.name ?? actor?.name,
       sourceDisposition: doc?.disposition
     };
   };
   const out = [];
   for (const t of workflow.saves ?? []) out.push(mk(t, true));
   for (const t of workflow.failedSaves ?? []) out.push(mk(t, false));
-  return out;
+  return out.filter(Boolean);
 }
 
 /** A condition (status effect) applied to an actor, attributed to the effect's origin if known.
@@ -139,16 +168,18 @@ export function eventFromCondition(effect) {
   if (!id) return null;
   const target = effect.parent;
   if (!(target instanceof Actor)) return null;
+  const combat = combatFor(target);
+  if (!combat) return null;
   const cfg = CONFIG.statusEffects?.find(c => c.id === id);
   const origin = effect.origin ? fromUuidSync(effect.origin) : null;
   const srcActor = origin instanceof Actor ? origin : (origin?.actor ?? origin?.parent);
   const src = srcActor instanceof Actor ? srcActor : null;
   if (src && src.uuid === target.uuid) return null;     // self-applied isn't crowd control
   return {
-    id: foundry.utils.randomID(), ts: now(), ...combatMarker(), kind: "condition",
+    id: foundry.utils.randomID(), ts: now(), ...combatMarker(combat), kind: "condition",
     conditionId: id, conditionLabel: cfg?.name ? game.i18n.localize(cfg.name) : id,
-    sourceUuid: src?.uuid, sourceName: src?.name, sourceDisposition: src?.prototypeToken?.disposition,
-    targets: [{ uuid: target.uuid, name: target.name, disposition: target.prototypeToken?.disposition }]
+    sourceUuid: src?.uuid, sourceTokenUuid: src?.token?.uuid, sourceName: src?.token?.name ?? src?.name, sourceDisposition: dispositionOf(src),
+    targets: [{ uuid: target.uuid, tokenUuid: target.token?.uuid, name: target.token?.name ?? target.name, disposition: dispositionOf(target) }]
   };
 }
 
@@ -156,6 +187,8 @@ export function eventFromCondition(effect) {
  *  Dropping to 0 is recorded as a fact, not as a death — whether it *was* a death is decided at
  *  combat end from the target's final state, since a downed character is routinely healed back up. */
 export function killsFromWorkflow(workflow) {
+  const combat = combatFor(workflow?.actor);
+  if (!combat) return [];
   const out = [];
   for (const d of workflow.damageList ?? []) {
     if (d.wasHit === false) continue;                       // missed attacks apply no damage
@@ -164,9 +197,10 @@ export function killsFromWorkflow(workflow) {
       out.push({
         id: foundry.utils.randomID(),
         ts: now(),
-        ...combatMarker(),
+        ...combatMarker(combat),
         kind: "kill",
         sourceUuid: workflow.actor?.uuid,
+        sourceTokenUuid: tokenUuidOf(workflow.token),
         sourceName: workflow.token?.name ?? workflow.actor?.name,
         itemName: workflow.item?.name,
         cpr: !!workflow.item?.flags?.["chris-premades"],
@@ -180,6 +214,8 @@ export function killsFromWorkflow(workflow) {
 /** Revivals this workflow caused — a target brought from <=0 HP back above 0. The counterpart to a
  *  kill event; without these a character who was healed up still reads as a casualty. */
 export function revivesFromWorkflow(workflow) {
+  const combat = combatFor(workflow?.actor);
+  if (!combat) return [];
   const out = [];
   for (const d of workflow.damageList ?? []) {
     if (d.wasHit === false) continue;
@@ -188,9 +224,10 @@ export function revivesFromWorkflow(workflow) {
       out.push({
         id: foundry.utils.randomID(),
         ts: now(),
-        ...combatMarker(),
+        ...combatMarker(combat),
         kind: "revive",
         sourceUuid: workflow.actor?.uuid,
+        sourceTokenUuid: tokenUuidOf(workflow.token),
         sourceName: workflow.token?.name ?? workflow.actor?.name,
         itemName: workflow.item?.name,
         newHP,
@@ -203,50 +240,51 @@ export function revivesFromWorkflow(workflow) {
 
 /** An out-of-band revival — brought back above 0 HP by something other than a midi workflow. */
 export function eventFromRevive(actor, newHP) {
+  const combat = combatFor(actor);
+  if (!combat) return null;
   return {
     id: foundry.utils.randomID(),
     ts: now(),
-    ...combatMarker(),
+    ...combatMarker(combat),
     kind: "revive",
     unattributed: true,
     newHP,
-    targets: [{
-      uuid: actor?.uuid,
-      name: actor?.token?.name ?? actor?.name,
-      disposition: actor?.token?.disposition ?? actor?.prototypeToken?.disposition
-    }]
+    targets: [actorTarget(actor)]
   };
 }
 
 /** An unattributed death — an actor dropped to <=0 HP by something other than a midi workflow
  *  (manual HP edit, region/environment damage). No killer is known, so none is attributed. */
 export function eventFromDeath(actor) {
+  const combat = combatFor(actor);
+  if (!combat) return null;
   return {
     id: foundry.utils.randomID(),
     ts: now(),
-    ...combatMarker(),
+    ...combatMarker(combat),
     kind: "kill",
     unattributed: true,
-    targets: [{
-      uuid: actor?.uuid,
-      name: actor?.token?.name ?? actor?.name,
-      disposition: actor?.token?.disposition ?? actor?.prototypeToken?.disposition
-    }]
+    targets: [actorTarget(actor)]
   };
 }
 
 /** Out-of-band damage/heal not driven by a midi workflow (dnd5e.applyDamage fires only for those). */
 export function eventFromApplyDamage(actor, amount) {
   if (!actor || !amount) return null;
+  const combat = combatFor(actor);
+  if (!combat) return null;
+  const target = actorTarget(actor);
   return {
     id: foundry.utils.randomID(),
     ts: now(),
-    ...combatMarker(),
+    ...combatMarker(combat),
     kind: amount >= 0 ? "damage" : "heal",
-    sourceName: "Environment",
-    targets: [{ uuid: actor.uuid, name: actor.name, disposition: actor.token?.disposition }],
+    sourceName: game.i18n.localize("EC.capture.environment"),
+    targets: [target],
     totalDamage: amount,
-    damageByType: {}
+    damageByType: {},
+    // Damage taken counts toward the Damage Sponge award like workflow damage does.
+    damageByTarget: amount > 0 ? [{ ...target, amount }] : []
   };
 }
 

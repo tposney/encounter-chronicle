@@ -9,7 +9,7 @@
   <div class="ec-award ec-mvp">
     <span class="ec-award-label"><i class="fas fa-trophy"></i> {{localize "EC.recap.mvp"}}</span>
     <span class="ec-award-value">{{summary.mvp.name}}</span>
-    <span class="ec-award-detail">{{summary.mvp.damage}} dmg · {{summary.mvp.kills}} {{ecPlural summary.mvp.kills "kill" "kills"}}</span>
+    <span class="ec-award-detail">{{summary.mvp.damage}} {{localize "EC.recap.dmg"}} · {{summary.mvp.kills}} {{ecPlural summary.mvp.kills "EC.unit.kill"}}</span>
   </div>
   {{/if}}
 
@@ -57,7 +57,7 @@
   <div class="ec-award">
     <span class="ec-award-label"><i class="fas fa-hand-fist"></i> {{localize "EC.recap.ironWill"}}</span>
     <span class="ec-award-value">{{summary.ironWill.name}}</span>
-    <span class="ec-award-detail">{{summary.ironWill.saves}} {{ecPlural summary.ironWill.saves "save" "saves"}} made</span>
+    <span class="ec-award-detail">{{summary.ironWill.saves}} {{ecPlural summary.ironWill.saves "EC.unit.saveMade"}}</span>
   </div>
   {{/if}}
 
@@ -65,7 +65,7 @@
   <div class="ec-award">
     <span class="ec-award-label"><i class="fas fa-link"></i> {{localize "EC.recap.crowdControl"}}</span>
     <span class="ec-award-value">{{summary.crowdControl.name}}</span>
-    <span class="ec-award-detail">{{summary.crowdControl.conditions}} {{ecPlural summary.crowdControl.conditions "condition" "conditions"}}</span>
+    <span class="ec-award-detail">{{summary.crowdControl.conditions}} {{ecPlural summary.crowdControl.conditions "EC.unit.condition"}}</span>
   </div>
   {{/if}}
 
@@ -81,7 +81,7 @@
   <div class="ec-award">
     <span class="ec-award-label"><i class="fas fa-explosion"></i> {{localize "EC.recap.multikill"}}</span>
     <span class="ec-award-value">{{summary.multikill.name}}</span>
-    <span class="ec-award-detail">{{summary.multikill.count}} {{ecPlural summary.multikill.count "kill" "kills"}} in one round</span>
+    <span class="ec-award-detail">{{summary.multikill.count}} {{ecPlural summary.multikill.count "EC.unit.killInRound"}}</span>
   </div>
   {{/if}}
 

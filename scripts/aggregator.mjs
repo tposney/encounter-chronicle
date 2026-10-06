@@ -1,5 +1,6 @@
-// GM-authoritative aggregation: owns the active encounter, dedups events, renders the recap,
-// and persists each closed encounter to the history ring buffer (Phase 2).
+// GM-authoritative aggregation: owns the in-progress encounters (one per started combat), dedups
+// events, renders the recap, and persists each closed encounter to the history ring buffer.
+// Only the active GM aggregates; every other client forwards its events to that GM.
 
 import { MODULE_ID, settings } from "./settings.mjs";
 import { summarize } from "./summarize.mjs";
@@ -8,134 +9,173 @@ import { recordCareer } from "./career.mjs";
 import { setTick, broadcastTick } from "./ticker.mjs";
 import { narrateEncounter, buildBrief } from "./ai.mjs";
 import { captureEndState } from "./capture.mjs";
+import { appendChronicleJournalPage } from "./journal.mjs";
 
-/** Push a running summary of the active encounter to any open ticker (and players, if enabled). */
+/** The one client that aggregates: the active GM. Other GMs forward events like players do. */
+export function isActiveGM() { return !!game.users?.activeGM?.isSelf; }
+
+/** combatId -> { enc, seen: Set<eventId> } */
+const encounters = new Map();
+
+// --- Live ticker -------------------------------------------------------------------------------
+const TICK_DELAY = 500;
+let tickTimer = null;
+
+/** Push a running summary of the viewed combat's encounter to the tickers, at most every 500 ms. */
 function notifyTick() {
-  const summary = active ? { ...summarize(active, settings.mvpWeights), round: active.rounds } : null;
-  setTick(summary);
-  if (active && settings.liveTicker === "everyone") broadcastTick(summary);
+  if (tickTimer) return;
+  tickTimer = setTimeout(() => {
+    tickTimer = null;
+    const entry = encounters.get(game.combat?.id);
+    const summary = entry ? { ...summarize(entry.enc, settings.mvpWeights), round: entry.enc.rounds } : null;
+    setTick(summary);
+    if (settings.liveTicker !== "off") broadcastTick(summary, playerTick(summary));
+  }, TICK_DELAY);
 }
 
-let active = null;          // active Encounter or null
-const seenEventIds = new Set();
-
-export function isGM() { return !!game.user?.isGM; }
+/** What players see: only the party's rows, and the biggest hit only when a party member struck it,
+ *  so the ticker doesn't reveal the names of foes the GM keeps hidden. */
+function playerTick(summary) {
+  if (!summary) return null;
+  const big = summary.biggestHit?.sourceDisposition === 1 ? summary.biggestHit : null;
+  return {
+    round: summary.round,
+    perActor: (summary.perActor ?? []).filter(a => a.disposition === 1),
+    biggestHit: big ? { value: big.value, sourceName: big.sourceName } : null
+  };
+}
 
 // --- Crash / reload recovery -------------------------------------------------------------------
-// The active encounter lives only in the GM's memory. To survive a GM reload or crash mid-combat it
-// is snapshotted: throttled to a world setting (durable across crashes) and synchronously to
-// localStorage on page unload (captures the final moment of a clean reload). Restored on GM ready.
-const SNAP_KEY = "activeSnapshot";
+// The in-progress encounters live in the active GM's memory. They are snapshotted to that GM's
+// localStorage (throttled, and synchronously on page unload) and restored on ready. localStorage
+// rather than a world setting: a world-setting write is sent to every client, and the snapshot is
+// only ever read back by the GM who wrote it.
 const lsKey = () => `${MODULE_ID}.snapshot.${game.world?.id}`;
+const PERSIST_DELAY = 2000;
 let persistTimer = null;
 
-// Throttle: write the current active encounter to the world setting at most once every ~2s while
-// events keep arriving, so a hard crash loses at most the last couple of seconds.
+function writeSnapshot() {
+  try {
+    const data = Object.fromEntries([...encounters].map(([id, { enc }]) => [id, enc]));
+    if (Object.keys(data).length) localStorage.setItem(lsKey(), JSON.stringify(data));
+    else localStorage.removeItem(lsKey());
+  } catch (e) { /* storage full or unavailable: recovery is best-effort */ }
+}
+
 function schedulePersist() {
-  if (!isGM() || persistTimer) return;
-  persistTimer = setTimeout(() => {
-    persistTimer = null;
-    if (isGM() && active) game.settings.set(MODULE_ID, SNAP_KEY, active).catch(() => {});
-  }, 2000);
+  if (!isActiveGM() || persistTimer) return;
+  persistTimer = setTimeout(() => { persistTimer = null; writeSnapshot(); }, PERSIST_DELAY);
 }
 
-async function clearSnapshot() {
-  if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
-  try { localStorage.removeItem(lsKey()); } catch (e) {}
-  try { if (isGM() && game.settings.get(MODULE_ID, SNAP_KEY)) await game.settings.set(MODULE_ID, SNAP_KEY, null); } catch (e) {}
-}
-
-/** Synchronous flush for `pagehide` — localStorage only; async settings writes never finish on unload. */
+/** Synchronous flush for `pagehide`. */
 export function flushActiveToLocalStorage() {
-  if (!isGM() || !active) return;
-  try { localStorage.setItem(lsKey(), JSON.stringify(active)); } catch (e) {}
+  if (!isActiveGM()) return;
+  writeSnapshot();
 }
 
-function loadActive(snap) {
-  active = snap;
-  seenEventIds.clear();
-  for (const e of snap.events ?? []) if (e.id) seenEventIds.add(e.id);
-  notifyTick();
-}
-
-/** GM ready: recover an in-progress encounter a reload/crash would otherwise lose. Prefers the
- *  candidate with the most events (they only grow within an encounter). If its combat is still
- *  running, resume aggregating; otherwise finalize what was captured. Falls back to a fresh open. */
-export async function recoverOrOpen(combat) {
-  if (!isGM()) return;
-  let ls = null;
-  try { const raw = localStorage.getItem(lsKey()); if (raw) ls = JSON.parse(raw); } catch (e) {}
-  const ws = game.settings.get(MODULE_ID, SNAP_KEY) || null;
-  const best = [ls, ws].filter(s => s?.events?.length).sort((a, b) => b.events.length - a.events.length)[0] ?? null;
-
-  if (best) {
-    loadActive(best);
-    if (combat?.started && best.combatId === combat.id) {          // same fight still running — keep going
-      active.rounds = Math.max(active.rounds ?? 0, combat.round ?? 0);
-      try { localStorage.removeItem(lsKey()); } catch (e) {}
-      schedulePersist();
-      return;
-    }
-    await closeEncounter(best.combatId === combat?.id ? combat : null);  // fight ended while away — finalize
-    if (combat?.started && best.combatId !== combat.id) openEncounter(combat);
-    return;
+function readSnapshot() {
+  let data = null;
+  try { const raw = localStorage.getItem(lsKey()); if (raw) data = JSON.parse(raw); } catch (e) {}
+  // Snapshots written by 0.8.x went to a world setting; read one back once, then clear it.
+  const legacy = game.settings.get(MODULE_ID, "activeSnapshot");
+  if (legacy?.events?.length) {
+    data ??= {};
+    if (legacy.combatId && !data[legacy.combatId]) data[legacy.combatId] = legacy;
+    game.settings.set(MODULE_ID, "activeSnapshot", null).catch(() => {});
   }
-  if (combat?.started) openEncounter(combat);                     // nothing to recover
+  return data ?? {};
+}
+
+function track(enc) {
+  const seen = new Set((enc.events ?? []).map(e => e.id).filter(Boolean));
+  encounters.set(enc.combatId, { enc, seen });
+}
+
+/** Active GM on ready: resume encounters whose combat is still running, finalize those whose combat
+ *  ended while no GM was connected, and open encounters for started combats with none. */
+export async function recoverOrOpen() {
+  if (!isActiveGM()) return;
+  for (const enc of Object.values(readSnapshot())) {
+    if (!enc?.combatId || !enc.events?.length || encounters.has(enc.combatId)) continue;
+    const combat = game.combats?.get(enc.combatId);
+    track(enc);
+    if (combat?.started) enc.rounds = Math.max(enc.rounds ?? 0, combat.round ?? 0);
+    else await closeEncounter(combat ?? { id: enc.combatId });
+  }
+  for (const combat of game.combats ?? []) if (combat.started) openEncounter(combat);
+  writeSnapshot();
+  notifyTick();
 }
 
 export function openEncounter(combat) {
-  active = {
+  if (!combat?.id || encounters.has(combat.id)) return;
+  track({
     id: foundry.utils.randomID(),
-    combatId: combat?.id,
-    sceneId: combat?.scene?.id,
+    combatId: combat.id,
+    sceneId: combat.scene?.id,
     startWorldTime: game.time?.worldTime ?? 0,
-    rounds: combat?.round ?? 0,
-    combatants: (combat?.combatants ?? []).map(c => ({
+    rounds: combat.round ?? 0,
+    combatants: (combat.combatants ?? []).map(c => ({
       uuid: c.actor?.uuid, name: c.name, disposition: c.token?.disposition
     })),
     events: []
-  };
-  seenEventIds.clear();
+  });
   notifyTick();
 }
 
-export function markRound(round) {
-  if (active && typeof round === "number") active.rounds = Math.max(active.rounds, round);
+export function markRound(combat) {
+  const entry = encounters.get(combat?.id);
+  if (entry && typeof combat.round === "number") entry.enc.rounds = Math.max(entry.enc.rounds, combat.round);
   notifyTick();
   schedulePersist();
 }
 
-/** Append an event (idempotent by event.id). Attaches to the in-progress combat, or opens a loose
- * encounter if combat isn't tracked (e.g. combatStart was missed because the page reloaded mid-fight). */
+/** Append an event to its combat's encounter (idempotent by event.id). Events for a combat that
+ *  isn't tracked yet (combatStart missed by a reload) open it, if that combat has started. */
 export function recordEvent(event) {
-  if (!event?.id || seenEventIds.has(event.id)) return;
-  if (!active) {
-    if (game.combat) openEncounter(game.combat);
-    else {
-      active = { id: foundry.utils.randomID(), startWorldTime: game.time?.worldTime ?? 0, rounds: 0, combatants: [], events: [], loose: true };
-      seenEventIds.clear();
-    }
+  if (!isActiveGM() || !event?.id || !event.combatId) return;
+  let entry = encounters.get(event.combatId);
+  if (!entry) {
+    const combat = game.combats?.get(event.combatId);
+    if (!combat?.started) return;
+    openEncounter(combat);
+    entry = encounters.get(event.combatId);
   }
-  seenEventIds.add(event.id);
-  active.events.push(event);
+  if (entry.seen.has(event.id)) return;
+  entry.seen.add(event.id);
+  entry.enc.events.push(event);
   notifyTick();
   schedulePersist();
+}
+
+const EVENT_KINDS = new Set(["attack", "spell", "damage", "heal", "kill", "revive", "save", "condition"]);
+const MAX_EVENT_CHARS = 20000;
+
+/** Socket entry point: an event forwarded by another client. Checks the shape before recording,
+ *  since the payload comes from any connected user. */
+export function recordRemoteEvent(event) {
+  if (!event || typeof event !== "object" || Array.isArray(event)) return;
+  if (typeof event.id !== "string" || typeof event.combatId !== "string" || !EVENT_KINDS.has(event.kind)) return;
+  if (event.targets != null && !Array.isArray(event.targets)) return;
+  if (event.damageByTarget != null && !Array.isArray(event.damageByTarget)) return;
+  if (event.totalDamage != null && !Number.isFinite(event.totalDamage)) return;
+  try { if (JSON.stringify(event).length > MAX_EVENT_CHARS) return; } catch (e) { return; }
+  recordEvent(event);
 }
 
 export async function closeEncounter(combat) {
-  const enc = active;
-  active = null;
-  seenEventIds.clear();
-  setTick(null);
-  await clearSnapshot();     // recovery data is no longer needed once the encounter is closing
-  if (!enc) return;
+  const entry = encounters.get(combat?.id);
+  if (!entry) return;
+  encounters.delete(combat.id);
+  if (game.combat?.id === combat.id || !game.combat) setTick(null);
+  const enc = entry.enc;
+  if (!enc.events.length) { writeSnapshot(); return; }
+
   enc.endWorldTime = game.time?.worldTime ?? 0;
-  // Trust the combat's own round count at close, and floor to 1 round when anything actually happened —
-  // so a recap isn't lost just because combatStart was missed or the fight never advanced a round.
-  enc.rounds = Math.max(enc.rounds ?? 0, combat?.round ?? 0, enc.events.length ? 1 : 0);
-  if (enc.rounds < settings.minRoundsForRecap) return;
+  // Trust the combat's own round count at close, and floor to 1 round when anything actually happened.
+  enc.rounds = Math.max(enc.rounds ?? 0, combat?.round ?? 0, 1);
   // Snapshot before summarizing: who ended the fight on their feet decides which drops to 0 were deaths.
-  enc.endState = captureEndState(combat, enc);
+  enc.endState = captureEndState(combat?.combatants ? combat : null, enc);
   enc.summary = summarize(enc, settings.mvpWeights);
 
   const sceneId = enc.sceneId ?? combat?.scene?.id;
@@ -145,21 +185,30 @@ export async function closeEncounter(combat) {
     worldTime: enc.endWorldTime,
     sceneId,
     sceneName: game.scenes?.get(sceneId)?.name,
-    combatId: enc.combatId ?? combat?.id,
+    combatId: enc.combatId,
     summary: enc.summary,
     brief: buildBrief(enc)   // keep the factual brief so the narrative can be regenerated later
   };
-  await pushEncounter(record);                              // persist regardless of chat visibility
+  await pushEncounter(record);
+  writeSnapshot();            // the encounter is safely in history; drop it from the recovery snapshot
   await recordCareer(enc.summary, enc.id).catch(err => console.error(`${MODULE_ID} | career update failed`, err));
 
+  // The minimum-rounds setting governs only the chat card; history and career keep every fight.
+  if (enc.rounds < settings.minRoundsForRecap) return;
   const html = await renderRecap(enc.summary);
   if (settings.writeToJournal) {
-    await appendToJournal(record, html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
+    await appendChronicleJournalPage(recordTitle(record), html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
   }
   await postRecap(html, settings.postRecapTo);
 
   // AI narrative (opt-in, GM-only, billable) — fire-and-forget so it never blocks the recap.
   narrateEncounter(enc, record.id).catch(err => console.error(`${MODULE_ID} | narrate failed`, err));
+}
+
+/** Journal page title for a stored encounter: scene and local date/time. */
+export function recordTitle(record) {
+  const when = record?.timestamp ? new Date(record.timestamp).toLocaleString() : "";
+  return `${record?.sceneName || game.i18n.localize("EC.recap.encounter")}${when ? ` — ${when}` : ""}`;
 }
 
 export async function renderRecap(summary) {
@@ -181,17 +230,4 @@ export async function repostFromHistory(id) {
   if (!entry) return;
   const html = await renderRecap(entry.summary);
   await postRecap(html, settings.postRecapTo === "none" ? "gm" : settings.postRecapTo);
-}
-
-async function appendToJournal(record, html) {
-  const name = settings.journalName || "Campaign Chronicle";
-  let entry = game.journal?.getName(name);
-  if (!entry) entry = await JournalEntry.create({ name });
-  if (!entry) return;
-  const when = record.timestamp ? new Date(record.timestamp).toLocaleString() : "";
-  await entry.createEmbeddedDocuments("JournalEntryPage", [{
-    name: `${record.sceneName || "Encounter"}${when ? ` — ${when}` : ""}`,
-    type: "text",
-    text: { content: html, format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML }
-  }]);
 }
