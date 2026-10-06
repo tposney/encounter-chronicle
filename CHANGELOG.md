@@ -5,7 +5,7 @@
 * Recap card is compact (difficulty, MVP, biggest hit, killing blows) with the rest under a Details dropdown; the browser and journal show it expanded.
 * Broken concentration is credited to whoever damaged the caster (after a failed concentration save, or at 0 HP); new Spellbreaker award.
 * midi-qol's concentration check no longer appears in the timeline as an item use and a save.
-* Conditions implied by another (Incapacitated from Unconscious) are no longer counted separately.
+* A condition is counted only when newly inflicted: not when implied by another (Incapacitated from Unconscious), carried with it (Prone with Unconscious), or already present from another effect.
 * Players can open the encounter history (read-only) from the career sheet; foe names are hidden when midi-qol's "Hide NPC names" is set, also in career rivals.
 * Recap: encounter difficulty, portraits, damage chart, death saves, lost concentration, party resources spent; new Wild Swings (most misses) and Doomed (most failed saves) awards.
 * Recap cards shown to players hide foes' names when midi-qol's "Hide NPC names" is set.

@@ -175,8 +175,11 @@ export function eventFromCondition(effect) {
   if (!id) return null;
   const target = effect.parent;
   if (!(target instanceof Actor)) return null;
-  // Already implied by a condition the target has from another effect.
-  if ([...(target.statuses ?? [])].some(o => o !== id && !effect.statuses.has(o) && implies(o).includes(id))) return null;
+  // Not newly inflicted when the target already has it from another effect, directly, implied
+  // (Incapacitated by Unconscious) or as a rider (Prone with Unconscious).
+  const others = new Set();
+  for (const e of target.effects) if (e.id !== effect.id) for (const s of e.statuses ?? []) others.add(s);
+  if (others.has(id) || [...others].some(o => implies(o).includes(id) || (conditionTypes[o]?.riders ?? []).includes(id))) return null;
   const combat = combatFor(target);
   if (!combat) return null;
   const cfg = CONFIG.statusEffects?.find(c => c.id === id);
