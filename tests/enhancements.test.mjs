@@ -101,3 +101,16 @@ test("a caster at 0 HP loses concentration to whoever dropped them, even without
   attributeConcentration(events);
   assert.equal(events[0].brokenByName, "Aria");
 });
+
+test("a broken concentration's save and end are told after the attack that caused them", async () => {
+  const { attributeConcentration, narrativeOrder } = await import("../scripts/summarize.mjs");
+  const caster = { sourceUuid: "Actor.mage", sourceName: "Mage", sourceDisposition: -1 };
+  const events = [
+    { id: "save", kind: "concentrationSave", ...caster, success: false, recvAt: 1000, round: 1 },
+    { id: "end", kind: "concentrationEnded", ...caster, recvAt: 1100, round: 1 },
+    { id: "hit", ...hit(PC, caster, 6, { recvAt: 1500, round: 1 }) },
+    { id: "next", kind: "attack", ...PC, hit: false, recvAt: 3000, round: 1 }
+  ];
+  attributeConcentration(events);
+  assert.deepEqual(narrativeOrder(events).map(e => e.id), ["hit", "save", "end", "next"]);
+});

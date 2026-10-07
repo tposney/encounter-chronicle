@@ -184,3 +184,4 @@
 .encounter-chronicle-recap .ec-more { margin-top: 6px; }
 .encounter-chronicle-recap .ec-more > summary { cursor: pointer; font-size: var(--font-size-12, 12px); opacity: 0.8; }
 .encounter-chronicle-recap .ec-more[open] > summary { margin-bottom: 4px; }
+.encounter-chronicle-recap .ec-share { margin-top: 6px; width: 100%; }

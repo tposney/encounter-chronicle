@@ -5,6 +5,25 @@ export const DEFAULT_MVP_WEIGHTS = { damage: 1, kill: 25, clutchSave: 15, heal: 
 
 const CONCENTRATION_WINDOW_MS = 30000;
 
+/** Events in telling order: a concentration save and its end, which midi resolves before it
+ *  finishes the attack that caused them, follow that attack. */
+export function narrativeOrder(events) {
+  const ids = new Set(events.map(e => e.id));
+  const followers = new Map();
+  for (const e of events) {
+    if (!e.afterEventId || !ids.has(e.afterEventId) || e.afterEventId === e.id) continue;
+    if (!followers.has(e.afterEventId)) followers.set(e.afterEventId, []);
+    followers.get(e.afterEventId).push(e);
+  }
+  const out = [];
+  for (const e of events) {
+    if (e.afterEventId && ids.has(e.afterEventId) && e.afterEventId !== e.id) continue;
+    out.push(e);
+    for (const f of followers.get(e.id) ?? []) out.push({ ...f, round: e.round });
+  }
+  return out;
+}
+
 /** Credit each broken concentration to whoever damaged the caster. Concentration counts as broken
  *  when the caster failed a concentration save or was at 0 HP as it ended; the breaker is the source
  *  of the damage to the caster nearest in time. Times are when the GM received each event (recvAt):
@@ -20,7 +39,9 @@ export function attributeConcentration(events) {
       && (e.damageByTarget ?? []).some(t => t.uuid === end.sourceUuid && (t.amount ?? 0) > 0));
     const hit = hits.sort((a, b) => Math.abs(a.recvAt - end.recvAt) - Math.abs(b.recvAt - end.recvAt))[0];
     if (!hit) continue;
-    Object.assign(end, { brokenByUuid: hit.sourceUuid, brokenByTokenUuid: hit.sourceTokenUuid, brokenByName: hit.sourceName, brokenByDisposition: hit.sourceDisposition });
+    Object.assign(end, { brokenByUuid: hit.sourceUuid, brokenByTokenUuid: hit.sourceTokenUuid, brokenByName: hit.sourceName, brokenByDisposition: hit.sourceDisposition, afterEventId: hit.id });
+    const save = events.find(e => e.kind === "concentrationSave" && e.success === false && e.sourceUuid === end.sourceUuid && near(e, end) && !e.afterEventId);
+    if (save) save.afterEventId = hit.id;
   }
   return events;
 }

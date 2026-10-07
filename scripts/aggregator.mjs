@@ -205,7 +205,7 @@ export async function closeEncounter(combat) {
     const html = await renderRecap(enc.summary, { expanded: true });
     await appendChronicleJournalPage(recordTitle(record), html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
   }
-  await postRecap(enc.summary, settings.postRecapTo);
+  await postRecap(enc.summary, settings.postRecapTo, record.id);
 
   // AI narrative (opt-in, GM-only, billable) — fire-and-forget so it never blocks the recap.
   narrateEncounter(enc, record.id).catch(err => console.error(`${MODULE_ID} | narrate failed`, err));
@@ -278,17 +278,18 @@ export function hideFoeNames(summary) {
 }
 
 /** Post a recap card to chat. `to` follows the postRecapTo setting; "none" suppresses. */
-export async function postRecap(summary, to) {
+export async function postRecap(summary, to, recordId) {
   if (to === "none") return;
   const html = await renderRecap(summary, { forPlayers: to === "players" });
-  const messageData = { content: html, flags: { [MODULE_ID]: { recap: true } } };
+  const messageData = { content: html, flags: { [MODULE_ID]: { recap: true, recordId } } };
   if (to === "gm") messageData.whisper = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
   await ChatMessage.create(messageData);
 }
 
-/** Re-render and re-post a stored encounter (used by the browser). Always shows it to at least the GM. */
-export async function repostFromHistory(id) {
+/** Re-render and re-post a stored encounter (the browser, and a whispered card's "Show to players").
+ *  Always shows it to at least the GM. */
+export async function repostFromHistory(id, to) {
   const entry = await getEntry(id);
   if (!entry) return;
-  await postRecap(entry.summary, settings.postRecapTo === "none" ? "gm" : settings.postRecapTo);
+  await postRecap(entry.summary, to ?? (settings.postRecapTo === "none" ? "gm" : settings.postRecapTo), id);
 }

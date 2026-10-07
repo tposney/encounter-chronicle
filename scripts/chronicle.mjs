@@ -3,7 +3,7 @@
 
 import { MODULE_ID, registerSettings, settings } from "./settings.mjs";
 import { eventFromWorkflow, killsFromWorkflow, revivesFromWorkflow, savesFromWorkflow, eventFromApplyDamage, eventFromDeath, eventFromRevive, eventFromCondition, eventFromDeathSave, eventFromConcentrationEnded, eventFromConcentrationSave, isMidiConcentrationCheck } from "./capture.mjs";
-import { isActiveGM, openEncounter, closeEncounter, markRound, recordEvent, recordRemoteEvent, recoverOrOpen, flushActiveToLocalStorage } from "./aggregator.mjs";
+import { isActiveGM, openEncounter, closeEncounter, markRound, recordEvent, recordRemoteEvent, recoverOrOpen, flushActiveToLocalStorage, repostFromHistory } from "./aggregator.mjs";
 import { ChronicleBrowser } from "./ChronicleBrowser.mjs";
 import { CareerSheet } from "./CareerSheet.mjs";
 import { LiveTicker } from "./LiveTicker.mjs";
@@ -111,15 +111,33 @@ Hooks.once("socketlib.ready", () => {
   }
 });
 
+// A recap whispered to the GM gets a button that shows it to everyone (foe names hidden as usual).
+Hooks.on("renderChatMessageHTML", (message, html) => {
+  if (!game.user?.isGM || !message.whisper?.length) return;
+  const recordId = message.getFlag(MODULE_ID, "recordId");
+  const card = html.querySelector?.(".encounter-chronicle-recap");
+  if (!recordId || !card) return;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ec-share";
+  button.innerHTML = `<i class="fas fa-users"></i> ${game.i18n.localize("EC.recap.share")}`;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try { await repostFromHistory(recordId, "players"); }
+    catch (err) { console.error(`${MODULE_ID} | sharing recap failed`, err); button.disabled = false; }
+  });
+  card.append(button);
+});
+
 // --- Primary capture: one rich event per resolved midi-qol workflow, plus any kills it caused ---
 Hooks.on("midi-qol.RollComplete", (workflow) => {
   if (!settings.enabled) return;
   try {
     if (isMidiConcentrationCheck(workflow)) return;
     emit(eventFromWorkflow(workflow));
+    for (const save of savesFromWorkflow(workflow)) emit(save);
     for (const kill of killsFromWorkflow(workflow)) emit(kill);
     for (const revive of revivesFromWorkflow(workflow)) emit(revive);
-    for (const save of savesFromWorkflow(workflow)) emit(save);
   } catch (err) { console.error(`${MODULE_ID} | RollComplete capture failed`, err); }
 });
 

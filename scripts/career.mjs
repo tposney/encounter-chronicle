@@ -1,8 +1,8 @@
-// Lifetime "career" stats, scoped to player-owned actors and stored on each actor as
+// Lifetime "career" stats, scoped to player characters (see careerScope) and stored on each actor as
 // flags.encounter-chronicle.career — so a character's history travels with it on export/import.
 // GM-authoritative: only the GM folds an encounter's results in (one actor update per PC).
 
-import { MODULE_ID } from "./settings.mjs";
+import { MODULE_ID, settings } from "./settings.mjs";
 
 const CAREER_KEY = "career";
 
@@ -19,7 +19,7 @@ export async function recordCareer(summary, encounterId, { sceneName } = {}) {
   for (const row of rowsByActor(summary?.perActor)) {
     if (!row.uuid) continue;
     const actor = await fromUuid(row.uuid);
-    if (!actor?.hasPlayerOwner) continue;                     // player characters only
+    if (!tracksCareer(actor)) continue;
     const prev = actor.getFlag(MODULE_ID, CAREER_KEY) ?? {};
     if (prev.lastEncounterId && prev.lastEncounterId === encounterId) continue;
     await actor.setFlag(MODULE_ID, CAREER_KEY, {
@@ -86,10 +86,17 @@ function rowsByActor(perActor) {
 }
 
 /** Career records for every player-owned actor that has one, for the leaderboard view. */
+/** Whether an actor keeps career stats: player-owned actors, or with the "all player characters"
+ *  setting any character actor (GM-run companions, solo play). */
+export function tracksCareer(actor) {
+  if (!actor) return false;
+  return settings.careerScope === "characters" ? actor.type === "character" || actor.hasPlayerOwner : actor.hasPlayerOwner;
+}
+
 export function getPartyCareers() {
   const out = [];
   for (const actor of game.actors ?? []) {
-    if (!actor.hasPlayerOwner) continue;
+    if (!tracksCareer(actor)) continue;
     const c = actor.getFlag(MODULE_ID, CAREER_KEY);
     if (c) out.push({ actorId: actor.id, img: actor.img, ...c });
   }

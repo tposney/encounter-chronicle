@@ -214,5 +214,10 @@
   "EC.recap.brokenBy": "broken by",
   "EC.unit.concentrationBroken.one": "concentration broken",
   "EC.unit.concentrationBroken.other": "concentrations broken",
-  "EC.career.concentrationBroken": "Concentrations broken"
+  "EC.career.concentrationBroken": "Concentrations broken",
+  "EC.settings.careerScope.name": "Track careers for",
+  "EC.settings.careerScope.hint": "Which actors keep lifetime career stats.",
+  "EC.settings.careerScope.playerOwned": "Player-owned characters",
+  "EC.settings.careerScope.characters": "All player characters (including GM-run)",
+  "EC.recap.share": "Show to players"
 }

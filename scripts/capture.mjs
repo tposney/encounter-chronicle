@@ -102,6 +102,10 @@ export function eventFromWorkflow(workflow) {
     damageByTarget.push({ uuid: tgt.uuid, tokenUuid: tgt.tokenUuid, name: tgt.name, disposition: tgt.disposition, amount: amt });
   }
 
+  const targetActors = Array.from(workflow.targets ?? []).map(t => t?.actor).filter(Boolean);
+  const targetsDown = totalApplied === 0 && targetActors.length > 0
+    && targetActors.every(a => (Number(a.system?.attributes?.hp?.value) || 0) <= 0);
+
   let kind = "spell";
   if (hasAttack) kind = "attack";
   else if (totalApplied > 0) kind = "damage";
@@ -121,6 +125,7 @@ export function eventFromWorkflow(workflow) {
     spellLevel: workflow.spellLevel,
     targets: tokenList(workflow.targets),
     hit: hasAttack ? (workflow.hitTargets?.size ?? 0) > 0 : undefined,
+    targetsDown: targetsDown || undefined,   // every target was already at 0 HP
     crit: !!workflow.isCritical,
     fumble: !!workflow.isFumble,
     d20: typeof workflow.diceRoll === "number" ? workflow.diceRoll : undefined,

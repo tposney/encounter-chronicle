@@ -1,6 +1,10 @@
 # Changelog
 
 ## [Unreleased]
+* Timeline and AI brief: a concentration save and its end follow the attack that caused them; a save is listed before the kill it led to.
+* Timeline: hits on targets already at 0 HP read "struck the fallen …"; healing names the item and the healed creature ("used Potion of Healing, regaining 9 hit points").
+* New setting: track careers for player-owned characters (default) or all player characters, including GM-run ones.
+* A recap whispered to the GM has a "Show to players" button that reposts it publicly, foe names hidden as usual.
 * Encounter history is kept in a world compendium ("Encounter Chronicle History", one journal entry per encounter) instead of a world setting, so it is no longer sent to every client on load.
 * Recap card is compact (difficulty, MVP, biggest hit, killing blows) with the rest under a Details dropdown; the browser and journal show it expanded.
 * Broken concentration is credited to whoever damaged the caster (after a failed concentration save, or at 0 HP); new Spellbreaker award.

@@ -2,6 +2,7 @@
 // the campaign journal. GM-only, opt-in, billable. Provider-agnostic (Anthropic / Ollama / custom).
 
 import { MODULE_ID, settings } from "./settings.mjs";
+import { narrativeOrder } from "./summarize.mjs";
 import { getEntry, updateEntry } from "./history.mjs";
 import { appendChronicleJournalPage } from "./journal.mjs";
 
@@ -48,12 +49,17 @@ export function describeEvent(e) {
   const dmg = e.totalDamage ?? 0;
   switch (e.kind) {
     case "attack":
+      if (e.hit !== false && e.targetsDown) return `${who} struck the fallen ${tgt || "foe"} with ${e.itemName || "an attack"}.`;
       return `${who} ${e.hit === false ? "missed" : "hit"} ${tgt || "a foe"} with ${e.itemName || "an attack"}${e.hit !== false && dmg > 0 ? ` for ${dmg}` : ""}${e.crit ? " (critical hit)" : ""}${e.fumble ? " (fumble)" : ""}.`;
     case "spell":
     case "damage":
       return `${who} used ${e.itemName || "an ability"}${tgt ? ` on ${tgt}` : ""}${dmg > 0 ? ` for ${dmg} damage` : ""}.`;
-    case "heal":
-      return `${who} healed ${Math.abs(dmg)}${tgt ? ` on ${tgt}` : ""}.`;
+    case "heal": {
+      const self = (e.targets ?? []).length === 1 && e.targets[0].uuid === e.sourceUuid;
+      const amount = Math.abs(dmg);
+      if (self) return e.itemName ? `${who} used ${e.itemName}, regaining ${amount} hit points.` : `${who} regained ${amount} hit points.`;
+      return `${who} healed ${tgt || "an ally"} for ${amount}${e.itemName ? ` with ${e.itemName}` : ""}.`;
+    }
     case "kill":
       return e.unattributed ? `${tgt || "A combatant"} was defeated.` : `${who} downed ${tgt || "a foe"}${e.itemName ? ` with ${e.itemName}` : ""}.`;
     case "revive":
@@ -92,7 +98,7 @@ export function buildTimeline(enc) {
     if (pending && current) current.lines.push(count > 1 ? `${pending.replace(/\.$/, "")} ×${count}.` : pending);
     pending = null; count = 0;
   };
-  for (const e of enc.events ?? []) {
+  for (const e of narrativeOrder(enc.events ?? [])) {
     if (lines >= MAX_TIMELINE_LINES) break;
     const d = describeEvent(e);
     if (!d) continue;
@@ -122,7 +128,7 @@ export function buildBrief(enc) {
     if (pending) push(pendingCount > 1 ? `- ${pending.replace(/\.$/, "")} ×${pendingCount}.` : `- ${pending}`);
     pending = null; pendingCount = 0;
   };
-  for (const e of (enc.events ?? []).slice(0, 400)) {
+  for (const e of narrativeOrder(enc.events ?? []).slice(0, 400)) {
     if (eventChars > MAX_EVENT_CHARS) { truncated = true; break; }
     if (e.round !== round) { flush(); round = e.round; push(`Round ${round ?? "?"}:`); }
     const d = describeEvent(e);

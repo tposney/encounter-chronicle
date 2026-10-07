@@ -26,6 +26,13 @@ export function registerSettings() {
     scope: "world", config: true, type: Number, default: 50, range: { min: 5, max: 500, step: 5 }
   });
 
+  game.settings.register(MODULE_ID, "careerScope", {
+    name: "EC.settings.careerScope.name",
+    hint: "EC.settings.careerScope.hint",
+    scope: "world", config: true, type: String, default: "playerOwned",
+    choices: { playerOwned: "EC.settings.careerScope.playerOwned", characters: "EC.settings.careerScope.characters" }
+  });
+
   game.settings.register(MODULE_ID, "writeToJournal", {
     name: "EC.settings.writeToJournal.name",
     hint: "EC.settings.writeToJournal.hint",
@@ -128,6 +135,7 @@ export const settings = {
   get postRecapTo() { return game.settings.get(MODULE_ID, "postRecapTo"); },
   get minRoundsForRecap() { return game.settings.get(MODULE_ID, "minRoundsForRecap"); },
   get historySize() { return game.settings.get(MODULE_ID, "historySize"); },
+  get careerScope() { return game.settings.get(MODULE_ID, "careerScope"); },
   get writeToJournal() { return game.settings.get(MODULE_ID, "writeToJournal"); },
   get journalName() { return game.settings.get(MODULE_ID, "journalName"); },
   get liveTicker() { return game.settings.get(MODULE_ID, "liveTicker"); },
