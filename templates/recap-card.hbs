@@ -166,6 +166,13 @@
     </div>
     {{/if}}
 
+    {{#if recapTimeline.length}}
+    <details class="ec-timeline"{{#if expanded}} open{{/if}}>
+      <summary><i class="fas fa-list-ol"></i> {{localize "EC.browser.timeline"}}</summary>
+      {{> "modules/encounter-chronicle/templates/timeline.hbs" rounds=recapTimeline}}
+    </details>
+    {{/if}}
+
     <footer class="ec-footer">
       {{localize "EC.recap.partyDamage"}}: {{summary.partyDamage}} · {{localize "EC.recap.enemyDamage"}}: {{summary.enemyDamage}}{{#if summary.topDamageType}} · {{localize "EC.recap.topType"}}: {{summary.topDamageType.type}} ({{summary.topDamageType.value}}){{/if}}
       {{#if summary.resources}}{{#if (or summary.resources.spellSlots summary.resources.consumables summary.resources.reactions)}}

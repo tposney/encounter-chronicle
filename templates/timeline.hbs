@@ -1,0 +1,8 @@
+<div class="ec-timeline-body">
+  {{#each rounds}}
+  <div class="ec-timeline-round">
+    <span class="ec-timeline-label">{{localize "EC.browser.round" round=this.round}}</span>
+    <ul>{{#each this.lines}}<li>{{this}}</li>{{/each}}</ul>
+  </div>
+  {{/each}}
+</div>

@@ -22,8 +22,8 @@ What works:
 - One encounter per started combat, aggregated by the active GM only.
 - Recap card at `deleteCombat`: MVP, biggest hit, luckiest/unluckiest, killing blows, party-vs-foe damage.
 - **History** (world compendium "Encounter Chronicle History", created on first use): the last N encounters,
-  one journal entry each. Fetched only when opened, unlike world settings and documents, which every
-  client loads. Players have observer access.
+  one journal entry each, with a readable page (recap, then narrative or timeline). Fetched only when
+  opened, unlike world settings and documents, which every client loads. Players have observer access.
 - **Chronicle Browser** (ApplicationV2): list/expand past encounters, re-post to chat, delete, clear all.
   Players get a read-only view (from the career sheet's History button) with foe names hidden when
   midi-qol hides them.

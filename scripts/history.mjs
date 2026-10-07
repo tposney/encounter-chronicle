@@ -8,6 +8,15 @@ import { MODULE_ID, settings } from "./settings.mjs";
 const PACK_LABEL = "Encounter Chronicle History";
 
 let cache = null;   // records oldest-first, or null when not loaded
+let pageRenderer = null;
+
+/** Set by the aggregator: record -> HTML for the entry's readable page (avoids a circular import). */
+export function setPageRenderer(fn) { pageRenderer = fn; }
+
+async function pageData(record) {
+  const content = pageRenderer ? await pageRenderer(record).catch(err => { console.error(`${MODULE_ID} | history page render failed`, err); return ""; }) : "";
+  return { name: entryName(record), type: "text", text: { content } };
+}
 
 function pack() {
   const id = game.settings.get(MODULE_ID, "historyPack");
@@ -49,7 +58,7 @@ const entryName = (record) => {
 export async function pushEncounter(record) {
   if (!game.user?.isGM) return;
   const p = await ensurePack();
-  await JournalEntry.create({ _id: record.id, name: entryName(record), flags: { [MODULE_ID]: { record } } }, { pack: p.collection, keepId: true });
+  await JournalEntry.create({ _id: record.id, name: entryName(record), pages: [await pageData(record)], flags: { [MODULE_ID]: { record } } }, { pack: p.collection, keepId: true });
   const max = Math.max(1, Number(settings.historySize) || 50);
   const all = await getHistory();
   if (all.length > max) await JournalEntry.deleteDocuments(all.slice(0, all.length - max).map(r => r.id), { pack: p.collection });
@@ -60,7 +69,11 @@ export async function updateEntry(id, patch) {
   if (!game.user?.isGM) return;
   const doc = await pack()?.getDocument(id);
   if (!doc) return;
-  await doc.update({ [`flags.${MODULE_ID}.record`]: { ...recordOf(doc), ...patch } });
+  const record = { ...recordOf(doc), ...patch };
+  await doc.update({ [`flags.${MODULE_ID}.record`]: record });
+  const page = doc.pages.contents[0];
+  if (page) await page.update({ "text.content": (await pageData(record)).text.content });
+  else await doc.createEmbeddedDocuments("JournalEntryPage", [await pageData(record)]);
 }
 
 export async function removeEntry(id) {

@@ -80,8 +80,8 @@ Hooks.once("init", () => {
 // Adopt a combat that was already running when the page loaded — combatStart won't fire for it.
 Hooks.once("ready", async () => {
   game.modules.get(MODULE_ID).api = { openBrowser, openCareer, ChronicleBrowser, CareerSheet, LiveTicker, generateSessionRecap, resetSessionMarker, regenerateNarrative };
-  // Register the recap card as a partial so the browser can embed it per entry.
-  await foundry.applications.handlebars.loadTemplates([`modules/${MODULE_ID}/templates/recap-card.hbs`]);
+  // Register the recap card and timeline as partials (the browser embeds the card; the card the timeline).
+  await foundry.applications.handlebars.loadTemplates([`modules/${MODULE_ID}/templates/recap-card.hbs`, `modules/${MODULE_ID}/templates/timeline.hbs`]);
   // Recover an in-progress encounter that a reload/crash would otherwise have lost (falls back to a
   // fresh open, or does nothing if there's no combat and nothing to recover).
   if (settings.enabled && isActiveGM()) await recoverOrOpen();

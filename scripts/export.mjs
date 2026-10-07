@@ -31,16 +31,18 @@ export async function historyMarkdown() {
       if (v?.name) out.push(`- **${labels[a.key]}**: ${v.name}${a.key === "biggestHit" ? ` (${v.value})` : ""}`);
       else if (a.key === "biggestHit" && v?.value) out.push(`- **${labels.biggestHit}**: ${v.value} — ${v.sourceName ?? ""}`);
     }
+    // Headings and blank lines around every list: renderers that need a blank line before a list, or
+    // four-space nesting, otherwise run the whole block into one paragraph.
     if (s.kills?.length) {
-      out.push("", `**${game.i18n.localize("EC.recap.killingBlows")}**`);
+      out.push("", `### ${game.i18n.localize("EC.recap.killingBlows")}`, "");
       for (const k of s.kills) out.push(`- ${k.unattributed ? `${k.targetName} ${game.i18n.localize("EC.recap.defeated")}` : `${k.sourceName} → ${k.targetName}`}${k.round ? ` (R${k.round})` : ""}`);
     }
-    if (rec.narrative) out.push("", rec.narrative);
+    if (rec.narrative) out.push("", `### ${game.i18n.localize("EC.recap.narrative")}`, "", rec.narrative);
     if (rec.timeline?.length) {
-      out.push("", `**${game.i18n.localize("EC.browser.timeline")}**`);
+      out.push("", `### ${game.i18n.localize("EC.browser.timeline")}`);
       for (const r of rec.timeline) {
-        out.push(`- ${game.i18n.format("EC.browser.round", { round: r.round ?? "?" })}`);
-        for (const line of r.lines) out.push(`  - ${line}`);
+        out.push("", `#### ${game.i18n.format("EC.browser.round", { round: r.round ?? "?" })}`, "");
+        for (const line of r.lines) out.push(`- ${line}`);
       }
     }
     out.push("");

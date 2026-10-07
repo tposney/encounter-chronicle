@@ -4,10 +4,10 @@
 
 import { MODULE_ID, settings } from "./settings.mjs";
 import { summarize, attributeConcentration } from "./summarize.mjs";
-import { pushEncounter, getEntry } from "./history.mjs";
+import { pushEncounter, getEntry, setPageRenderer } from "./history.mjs";
 import { recordCareer } from "./career.mjs";
 import { setTick, broadcastTick } from "./ticker.mjs";
-import { narrateEncounter, buildBrief, buildTimeline } from "./ai.mjs";
+import { narrateEncounter, buildBrief, buildTimeline, aiConfigured, proseToHtml } from "./ai.mjs";
 import { captureEndState, computeDifficulty } from "./capture.mjs";
 import { appendChronicleJournalPage } from "./journal.mjs";
 import { applyAwardConfig, awardLabels } from "./awards.mjs";
@@ -202,10 +202,12 @@ export async function closeEncounter(combat) {
   // The minimum-rounds setting governs only the chat card; history and career keep every fight.
   if (enc.rounds < settings.minRoundsForRecap) return;
   if (settings.writeToJournal) {
-    const html = await renderRecap(enc.summary, { expanded: true });
+    // The timeline stands in for the narrative when no narrative will be generated.
+    const narrating = settings.aiNarrative && aiConfigured();
+    const html = await renderRecap(enc.summary, { expanded: true, timeline: narrating ? null : record.timeline });
     await appendChronicleJournalPage(recordTitle(record), html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
   }
-  await postRecap(enc.summary, settings.postRecapTo, record.id);
+  await postRecap(enc.summary, settings.postRecapTo, { recordId: record.id, timeline: record.timeline });
 
   // AI narrative (opt-in, GM-only, billable) — fire-and-forget so it never blocks the recap.
   narrateEncounter(enc, record.id).catch(err => console.error(`${MODULE_ID} | narrate failed`, err));
@@ -219,12 +221,27 @@ export function recordTitle(record) {
 
 /** Render the recap card: award settings applied, and for a card players will see, foes' names
  *  hidden when midi-qol's "Hide NPC names" is set. */
-export async function renderRecap(summary, { forPlayers = false, expanded = false } = {}) {
+export async function renderRecap(summary, { forPlayers = false, expanded = false, timeline = null } = {}) {
   let shown = applyAwardConfig(summary);
-  if (forPlayers) shown = hideFoeNames(shown);
+  let rounds = timeline ?? [];
+  if (forPlayers) {
+    const hidden = hiddenFoes(summary);
+    shown = hideFoeNames(shown);
+    rounds = rounds.map(r => ({ ...r, lines: r.lines.map(l => hideNamesInText(l, hidden)) }));
+  }
   return foundry.applications.handlebars.renderTemplate(
-    `modules/${MODULE_ID}/templates/recap-card.hbs`, { summary: shown, expanded, ecLabels: awardLabels() });
+    `modules/${MODULE_ID}/templates/recap-card.hbs`, { summary: shown, expanded, recapTimeline: rounds, ecLabels: awardLabels() });
 }
+
+/** The readable page of an encounter's history compendium entry: the full recap, then the narrative
+ *  or, without one, the timeline. Players can open the compendium, so foe names are hidden when
+ *  midi-qol hides them. */
+export async function recordPageHtml(record) {
+  const card = await renderRecap(record.summary, { forPlayers: true, expanded: true, timeline: record.narrative ? null : record.timeline });
+  if (!record.narrative) return card;
+  return `${card}<h3>${foundry.utils.escapeHTML(game.i18n.localize("EC.recap.narrative"))}</h3>${proseToHtml(hideNamesInText(record.narrative, hiddenFoes(record.summary)))}`;
+}
+setPageRenderer(recordPageHtml);
 
 /** midi-qol's "Hide NPC names" label, if it is active and set. */
 function hiddenNameLabel() {
@@ -278,9 +295,9 @@ export function hideFoeNames(summary) {
 }
 
 /** Post a recap card to chat. `to` follows the postRecapTo setting; "none" suppresses. */
-export async function postRecap(summary, to, recordId) {
+export async function postRecap(summary, to, { recordId, timeline } = {}) {
   if (to === "none") return;
-  const html = await renderRecap(summary, { forPlayers: to === "players" });
+  const html = await renderRecap(summary, { forPlayers: to === "players", timeline });
   const messageData = { content: html, flags: { [MODULE_ID]: { recap: true, recordId } } };
   if (to === "gm") messageData.whisper = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
   await ChatMessage.create(messageData);
@@ -291,5 +308,5 @@ export async function postRecap(summary, to, recordId) {
 export async function repostFromHistory(id, to) {
   const entry = await getEntry(id);
   if (!entry) return;
-  await postRecap(entry.summary, to ?? (settings.postRecapTo === "none" ? "gm" : settings.postRecapTo), id);
+  await postRecap(entry.summary, to ?? (settings.postRecapTo === "none" ? "gm" : settings.postRecapTo), { recordId: id, timeline: entry.timeline });
 }

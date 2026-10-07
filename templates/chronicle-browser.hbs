@@ -25,12 +25,7 @@
         {{#if this.timeline.length}}
         <details class="ec-timeline">
           <summary><i class="fas fa-list-ol"></i> {{localize "EC.browser.timeline"}}</summary>
-          {{#each this.timeline}}
-          <div class="ec-timeline-round">
-            <span class="ec-timeline-label">{{localize "EC.browser.round" round=this.round}}</span>
-            <ul>{{#each this.lines}}<li>{{this}}</li>{{/each}}</ul>
-          </div>
-          {{/each}}
+          {{> "modules/encounter-chronicle/templates/timeline.hbs" rounds=this.timeline}}
         </details>
         {{/if}}
       </div>

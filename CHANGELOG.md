@@ -1,6 +1,9 @@
 # Changelog
 
 ## [Unreleased]
+* Recap card: the round-by-round timeline under Details (collapsed in chat, open in the journal).
+* Journal recap: includes the timeline when no AI narrative will be generated.
+* History compendium entries have a readable page: the full recap, then the narrative or, without one, the timeline. Foe names hidden when midi-qol hides them, since players can open the compendium.
 * Timeline and AI brief: a concentration save and its end follow the attack that caused them; a save is listed before the kill it led to.
 * Timeline: hits on targets already at 0 HP read "struck the fallen …"; healing names the item and the healed creature ("used Potion of Healing, regaining 9 hit points").
 * New setting: track careers for player-owned characters (default) or all player characters, including GM-run ones.

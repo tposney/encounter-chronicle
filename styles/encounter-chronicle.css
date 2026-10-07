@@ -165,10 +165,10 @@
 
 /* Browser timeline */
 .ec-browser-app .ec-narrative { margin-top: 6px; font-style: italic; }
-.ec-browser-app .ec-timeline { margin-top: 6px; font-size: var(--font-size-12, 12px); }
-.ec-browser-app .ec-timeline summary { cursor: pointer; font-weight: bold; }
-.ec-browser-app .ec-timeline-label { display: block; margin-top: 4px; font-weight: bold; opacity: 0.8; }
-.ec-browser-app .ec-timeline ul { margin: 0; padding-left: 18px; }
+.ec-timeline { margin-top: 6px; font-size: var(--font-size-12, 12px); }
+.ec-timeline > summary { cursor: pointer; font-weight: bold; }
+.ec-timeline-label { display: block; margin-top: 4px; font-weight: bold; opacity: 0.8; }
+.ec-timeline-body ul { margin: 0; padding-left: 18px; }
 .ec-browser-app .ec-busy { pointer-events: none; opacity: 0.4; }
 
 /* Career highlights */
