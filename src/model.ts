@@ -124,7 +124,6 @@ export interface HistoryRecord {
   brief?: string;
   timeline?: TimelineRound[];
   narrative?: string | null;
-  narrativePageUuid?: string | null;
 }
 
 export interface HitDetail {

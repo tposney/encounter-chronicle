@@ -10,8 +10,8 @@
   "EC.settings.minRoundsForRecap.hint": "Skip the chat recap for skirmishes shorter than this many rounds. Every fight is still kept in the history and career stats.",
   "EC.settings.historySize.name": "Encounters to keep",
   "EC.settings.historySize.hint": "How many past encounters to retain in the chronicle history (oldest are dropped).",
-  "EC.settings.writeToJournal.name": "Also write recaps to a journal",
-  "EC.settings.writeToJournal.hint": "When enabled, each recap is appended as a page to a journal entry as a permanent record.",
+  "EC.settings.writeToJournal.name": "Also list fights in a journal",
+  "EC.settings.writeToJournal.hint": "When enabled, each fight gets a page in a journal entry linking to its history entry (its recap and, once written, its chronicle), and session recaps are added there too.",
   "EC.settings.journalName.name": "Chronicle journal name",
   "EC.settings.journalName.hint": "Name of the journal entry that recap pages are added to (created if it does not exist).",
   "EC.settings.scoreWeightDamage.name": "MVP weight: damage",
@@ -240,5 +240,6 @@
   "EC.settings.battleReport.gm": "Gamemaster only",
   "EC.settings.battleReport.everyone": "Everyone",
   "EC.record.someone": "someone unseen",
+  "EC.record.knowledgeEntry": "Creature knowledge (Encounter Chronicle)",
   "EC.needsMidiNext": "Encounter Chronicle needs midi-qol 14.20 or later (its cues and world facts): nothing will be recorded."
 }

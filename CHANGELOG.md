@@ -1,6 +1,10 @@
 # Changelog
 
 ## [Unreleased]
+* History: a single encounter is read on its own (a battle report, a narrative), not the whole history; old encounters are trimmed from the compendium index.
+* The history entry is the one readable copy of a fight: AI narratives are kept on it (no separate journal page); with *Also list fights in a journal* the journal gets a link to it, and session recaps go there only then. Renaming awards redraws the history pages.
+* Career figures go to the sidebar actor (an unlinked token's base actor), one row per character however many of its tokens fought.
+* Creature knowledge (the combat record) is kept in the history compendium, written a creature at a time, instead of a world setting; adopted from the old setting.
 * midi-next's combat record provider (the hub's "since my last turn" and knowledge card), ported from midi's own recorder; adopts the creature knowledge midi kept.
 * For midi-next (midi-qol 14.20+, Foundry 14, dnd5e 6.1): uses come from midi's cues, damage outside a use, death and concentration saves and concentration ending from its world facts. No events are forwarded from players' clients any more: everything is recorded on the active GM. Saves record their natural die; damage by type is what was applied.
 * TypeScript source (src/) bundled into dist/, which is the module folder Foundry loads.

@@ -4,6 +4,7 @@
 
 import { MODULE_ID } from "./settings.js";
 import { field } from "./util.js";
+import { redrawPages } from "./history.js";
 import type { AwardSetting } from "./model.js";
 import type { Summary } from "./summarize.js";
 
@@ -85,10 +86,13 @@ export class AwardsConfig extends HandlebarsApplicationMixin(ApplicationV2) {
       out[a.key] = { enabled: !!field(row, "enabled"), label: String(field(row, "label") ?? "").trim() };
     }
     await game.settings.set(MODULE_ID, "awards", out);
+    // The history's pages show award names
+    void redrawPages();
   }
 
   static async #onReset(this: AwardsConfig) {
     await game.settings.set(MODULE_ID, "awards", {});
+    void redrawPages();
     this.render();
   }
 }

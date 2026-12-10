@@ -153,7 +153,6 @@ type Settings = {
   aiTone: string;
   aiLength: number;
   awards: Record<string, AwardSetting>;
-  knowledge: Record<string, KindRecord>;
   historyPack: string;
   lastSessionRecapTs: number;
   /** Mapped so it is an object type, which fvtt-types requires of a type: Object setting */
@@ -177,7 +176,7 @@ declare module "fvtt-types/configuration" {
   interface SettingConfig extends ChronicleSettingConfig {}
   interface FlagConfig {
     Actor: { "encounter-chronicle": { career: Career } };
-    JournalEntry: { "encounter-chronicle": { record: HistoryRecord } };
+    JournalEntry: { "encounter-chronicle": { record: HistoryRecord, knowledge: Record<string, KindRecord> } };
     ChatMessage: { "encounter-chronicle": { recap?: boolean, recordId?: string, sessionRecap?: boolean } };
     ActiveEffect: { dnd5e: { item?: { id?: string, data?: { name?: string } } } };
   }

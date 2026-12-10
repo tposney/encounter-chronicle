@@ -14,7 +14,7 @@ import { AwardsConfig } from "./awards.js";
 import { field } from "./util.js";
 import { BattleReport } from "./BattleReport.js";
 import { setReportSender, writing } from "./report.js";
-import { registerCombatRecord, registerKnowledgeSetting } from "./combatRecord.js";
+import { registerCombatRecord } from "./combatRecord.js";
 import type { ChronicleEvent } from "./model.js";
 import type { MidiConcentrationChanged, MidiConcentrationRolled, MidiCue, MidiDamageApplied, MidiDeathSaveRolled, MidiHpChanged } from "./types.js";
 
@@ -82,7 +82,6 @@ function registerFacts(): boolean {
 
 Hooks.once("init", () => {
   registerSettings();
-  registerKnowledgeSetting();
   // {{ecPlural n "EC.unit.kill"}} -> the EC.unit.kill.one / .other string for n, by the language's plural rules.
   Handlebars.registerHelper("ecPlural", (n: unknown, key: string) => {
     const form = game.i18n.pluralRules?.select(Number(n)) ?? (Number(n) === 1 ? "one" : "other");

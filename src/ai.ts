@@ -4,7 +4,6 @@
 import { MODULE_ID, settings } from "./settings.js";
 import { narrativeOrder, type Summary } from "./summarize.js";
 import { getEntry, updateEntry } from "./history.js";
-import { appendChronicleJournalPage } from "./journal.js";
 import { present } from "./util.js";
 import { announceNarrative } from "./report.js";
 import type { ChronicleEvent, Encounter, HistoryRecord, TimelineRound } from "./model.js";
@@ -365,51 +364,15 @@ export function proseToHtml(prose: string): string {
   return `<p>${foundry.utils.escapeHTML(prose).replace(/\n{2,}/g, "</p><p>").replace(/\n/g, "<br>")}</p>`;
 }
 
-/**
- * Journal body for a narrative: the prose plus a compact fact line, so the page is scannable
- * instead of an undifferentiated wall of text.
- */
-function narrativePageHtml(prose: string, summary: Summary | undefined): string {
-  const s: Partial<Summary> = summary ?? {};
-  const bits: string[] = [];
-  if (s.rounds) bits.push(plural(s.rounds, "round"));
-  if (s.kills?.length) bits.push(plural(s.kills.length, "kill"));
-  if (typeof s.partyDamage === "number") bits.push(`${s.partyDamage} damage dealt, ${s.enemyDamage} taken`);
-  if (s.mvp) bits.push(`standout: ${s.mvp.name}`);
-  const facts = bits.length
-    ? `<hr><p class="ec-journal-facts"><em>${foundry.utils.escapeHTML(bits.join(" · "))}</em></p>`
-    : "";
-  return `<div class="ec-journal-narrative">${proseToHtml(prose)}${facts}</div>`;
-}
-
-/** Rewrite a previously written narrative page in place, or append one if it is gone. */
-async function upsertNarrativePage(title: string, html: string, pageUuid: string | null | undefined): Promise<string | null> {
-  if (pageUuid) {
-    const page = await fromUuid(pageUuid).catch(() => null);
-    if (page instanceof JournalEntryPage) {
-      await page.update({ name: title, text: { content: html } });
-      return page.uuid;
-    }
-  }
-  return appendChronicleJournalPage(title, html);
-}
-
-function narrativeTitle(record: Partial<HistoryRecord> | null | undefined): string {
-  const when = record?.timestamp ? new Date(record.timestamp).toLocaleString() : "";
-  return `${record?.sceneName || game.i18n.localize("EC.recap.encounter")}${when ? ` — ${when}` : ""}`;
-}
-
-/** Generate a narrative for a just-closed encounter, write it to the journal, and store it on the
- *  history record. Fire-and-forget; never throws into the caller. GM-only. */
+/** Generate a narrative for a just-closed encounter and store it on its history record (its page shows
+ *  it). Fire-and-forget; never throws into the caller. GM-only. */
 export async function narrateEncounter(enc: Encounter, recordId: string): Promise<void> {
   if (!settings.aiNarrative || !game.users?.activeGM?.isSelf) return;
   if (!(enc?.events?.length)) return;
   try {
     const prose = await generateNarrative(enc);
     if (!prose) { announceNarrative(recordId, "failed"); return; }
-    const record = { id: recordId, sceneName: enc.sceneId ? game.scenes?.get(enc.sceneId)?.name : undefined, timestamp: Date.now() };
-    const pageUuid = await upsertNarrativePage(narrativeTitle(record), narrativePageHtml(prose, enc.summary), null);
-    await updateEntry(recordId, { narrative: prose, narrativePageUuid: pageUuid });
+    await updateEntry(recordId, { narrative: prose });
     announceNarrative(recordId, "ready");
     ui.notifications?.info(game.i18n.localize("EC.ai.done"));
   } catch (err) {
@@ -444,8 +407,8 @@ export function narrativeBrief(entry: HistoryRecord | null | undefined, note: st
 }
 
 /**
- * Generate (or regenerate) the narrative for a stored encounter, replacing any existing prose and
- * rewriting its journal page in place. Unlike `narrateEncounter` this ignores the `aiNarrative`
+ * Generate (or regenerate) the narrative for a stored encounter, replacing any existing prose (its
+ * history page is drawn again). Unlike `narrateEncounter` this ignores the `aiNarrative`
  * toggle — that governs automatic generation on combat end; this is an explicit request.
  * Throws so the caller can surface the failure. GM-only.
  */
@@ -458,8 +421,7 @@ export async function regenerateNarrative(recordId: string, { tone, note }: { to
   const prose = (await callLLM(systemPrompt(tone), brief))?.trim();
   if (!prose) throw new Error("Model returned an empty narrative");
 
-  const pageUuid = await upsertNarrativePage(narrativeTitle(entry), narrativePageHtml(prose, entry.summary), entry.narrativePageUuid);
-  await updateEntry(recordId, { narrative: prose, narrativePageUuid: pageUuid });
+  await updateEntry(recordId, { narrative: prose });
   announceNarrative(recordId, "ready");
   return prose;
 }

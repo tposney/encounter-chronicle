@@ -1,5 +1,7 @@
 import { MODULE_ID } from "./settings.js";
 import { field, str } from "./util.js";
+import { KNOWLEDGE_ID, ensurePack, pack } from "./history.js";
+import { narrowAC } from "./acRange.js";
 import type { MidiCue, MidiServicesApi, RecordEvent, Knowledge, EventsQuery, KnowledgeQuery, CombatRecordProvider, KindRecord } from "./types.js";
 
 /*
@@ -13,45 +15,20 @@ import type { MidiCue, MidiServicesApi, RecordEvent, Knowledge, EventsQuery, Kno
  *   turn ending marks "since my last turn";
  * - knowledge per creature kind (its base actor's name), learned in combat: an AC range from hits and misses (not
  *   natural 20s or 1s), saves seen, resistances, immunities and vulnerabilities from damage rolled against applied,
- *   uses seen. Kept across sessions in this module's world setting, which the active GM saves; every client records
- *   too and takes the GM's saved copy. Adopted once from midi's own recorder's setting.
+ *   uses seen. Kept across sessions in one entry of the history compendium (only the kinds that changed are written,
+ *   by the active GM); every client records too and takes the GM's writes. Adopted once from the world settings it
+ *   was kept in before (this module's, midi's own recorder's).
  * Answers are for the asking user: an unseen creature is "someone unseen", an AC range only where hits and misses are
  * shown to them.
  */
 
-const KNOWLEDGE_SETTING = "knowledge";
-/** midi's own recorder's setting, adopted once */
-const MIDI_KNOWLEDGE = "midi-qol.combatRecorderKnowledge";
+/** Where the knowledge was kept before (world settings), adopted once: this module's, then midi's own recorder's */
+const OLD_SETTINGS = [`${MODULE_ID}.knowledge`, "midi-qol.combatRecorderKnowledge"];
 /** midi's economy markers: not effects a creature gains */
 const MARKERS = new Set(["dnd5ereaction000", "dnd5ebonusaction", "dnd5eturn0000000"]);
 const HEALING = new Set(["healing", "temphp"]);
 
-/** Set while the provider runs: the GM saved new knowledge */
-let knowledgeChanged: ((value: Record<string, KindRecord> | null) => void) | undefined;
-
-/** The knowledge setting (init) */
-export function registerKnowledgeSetting(): void {
-  game.settings.register(MODULE_ID, KNOWLEDGE_SETTING, {
-    scope: "world", config: false, type: Object, default: {},
-    onChange: value => knowledgeChanged?.(value)
-  });
-}
-
 interface Stored extends RecordEvent { seq: number, combat: string, subject: string }
-
-/**
- * What an attack's total tells of AC: a hit, at most the total; a miss, more than it. One that contradicts the range
- * means the AC changed (a spell, an effect): the range starts again from it.
- */
-export function narrowAC(range: { atLeast?: number, atMost?: number }, hit: boolean, total: number) {
-  if (hit) {
-    if (range.atLeast !== undefined && total < range.atLeast) delete range.atLeast;
-    range.atMost = Math.min(range.atMost ?? Infinity, total);
-  } else {
-    if (range.atMost !== undefined && total + 1 > range.atMost) delete range.atMost;
-    range.atLeast = Math.max(range.atLeast ?? -Infinity, total + 1);
-  }
-}
 
 export function registerCombatRecord(api: MidiServicesApi) {
   let seq = 0;
@@ -60,13 +37,15 @@ export function registerCombatRecord(api: MidiServicesApi) {
   let kinds: Record<string, KindRecord> = {};
   const seen = new Set<string>();
 
-  kinds = foundry.utils.deepClone(game.settings.get(MODULE_ID, KNOWLEDGE_SETTING) ?? {});
-  // Another client's view: the GM saved
-  knowledgeChanged = value => { kinds = foundry.utils.deepClone(value ?? {}); };
-  void adoptMidiKnowledge().then(adopted => { if (adopted) kinds = foundry.utils.deepClone(adopted); });
-  // The active GM keeps the knowledge (a short wait gathers a use's changes into one save)
+  // Read once from the history compendium; the active GM writes the kinds that changed, the others follow its updates
+  void loadKnowledge().then(stored => { kinds = { ...stored, ...kinds }; });
+  Hooks.on("updateJournalEntry", (doc: JournalEntry.Implementation) => {
+    if (doc.id !== KNOWLEDGE_ID || doc.pack !== pack()?.collection || game.users?.activeGM?.isSelf) return;
+    kinds = byName(doc.getFlag(MODULE_ID, "knowledge"));
+  });
+  // A short wait gathers a use's changes into one write
   const save = foundry.utils.debounce(() => {
-    if (game.users?.activeGM?.isSelf) void game.settings.set(MODULE_ID, KNOWLEDGE_SETTING, kinds);
+    if (game.users?.activeGM?.isSelf) void saveKnowledge(kinds);
   }, 2000);
 
   const combatOf = (tokenUuid: string | undefined) => tokenUuid
@@ -220,16 +199,52 @@ export function registerCombatRecord(api: MidiServicesApi) {
   });
 }
 
-/** The knowledge midi's own recorder kept, taken once by the active GM when this module has none */
-async function adoptMidiKnowledge(): Promise<Record<string, KindRecord> | undefined> {
-  if (!game.users?.activeGM?.isSelf) return undefined;
-  if (Object.keys(game.settings.get(MODULE_ID, KNOWLEDGE_SETTING) ?? {}).length) return undefined;
+/** The stored knowledge is keyed by a slug of the kind's name (a name may hold dots); in memory by the name */
+const slug = (name: string) => name.slugify({ strict: true }) || "kind";
+const byName = (stored: Record<string, KindRecord> | undefined) => Object.fromEntries(Object.values(stored ?? {}).map(k => [k.name, foundry.utils.deepClone(k)]));
+/** What was last written, per slug: only kinds that differ are written again */
+const written = new Map<string, string>();
+
+async function knowledgeDoc(create: boolean): Promise<JournalEntry.Implementation | null> {
+  const p = create ? await ensurePack() : pack();
+  if (!p) return null;
+  const doc = p.index.has(KNOWLEDGE_ID) ? await p.getDocument(KNOWLEDGE_ID) : null;
+  if (doc || !create) return doc ?? null;
+  return (await JournalEntry.create({ _id: KNOWLEDGE_ID, name: game.i18n.localize("EC.record.knowledgeEntry"), flags: { [MODULE_ID]: { knowledge: {} } } }, { pack: p.collection, keepId: true })) ?? null;
+}
+
+/** The stored knowledge, by name; the first time (no entry yet) the active GM adopts what the old settings held */
+async function loadKnowledge(): Promise<Record<string, KindRecord>> {
+  const doc = await knowledgeDoc(false);
+  if (doc) {
+    const stored = doc.getFlag(MODULE_ID, "knowledge") ?? {};
+    for (const [key, kind] of Object.entries(stored)) written.set(key, JSON.stringify(kind));
+    return byName(stored);
+  }
+  if (!game.users?.activeGM?.isSelf) return {};
+  const adopted = oldKnowledge();
+  await saveKnowledge(adopted);
+  return adopted;
+}
+
+/** Write the kinds that changed since the last write (GM only) */
+async function saveKnowledge(kinds: Record<string, KindRecord>): Promise<void> {
+  const changed: Record<string, KindRecord> = {};
+  for (const kind of Object.values(kinds)) {
+    const key = slug(kind.name), json = JSON.stringify(kind);
+    if (written.get(key) !== json) { changed[key] = kind; written.set(key, json); }
+  }
+  const doc = await knowledgeDoc(true);
+  if (doc && Object.keys(changed).length) await doc.update({ flags: { [MODULE_ID]: { knowledge: changed } } });
+}
+
+/** The knowledge an old world setting holds (raw: neither is registered any more) */
+function oldKnowledge(): Record<string, KindRecord> {
   const world = game.settings.storage.get("world") as unknown as { getSetting(key: string): { value?: unknown } | undefined } | undefined;
-  const raw = world?.getSetting(MIDI_KNOWLEDGE)?.value;
-  let stored: unknown = raw;
-  if (typeof raw === "string") { try { stored = JSON.parse(raw); } catch { stored = undefined; } }
-  if (!stored || typeof stored !== "object" || !Object.keys(stored).length) return undefined;
-  const kinds = stored as Record<string, KindRecord>;
-  await game.settings.set(MODULE_ID, KNOWLEDGE_SETTING, kinds);
-  return kinds;
+  for (const key of OLD_SETTINGS) {
+    let stored: unknown = world?.getSetting(key)?.value;
+    if (typeof stored === "string") { try { stored = JSON.parse(stored); } catch { stored = undefined; } }
+    if (stored && typeof stored === "object" && Object.keys(stored).length) return byName(stored as Record<string, KindRecord>);
+  }
+  return {};
 }

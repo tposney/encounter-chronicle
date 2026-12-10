@@ -1,7 +1,7 @@
 // The combat record's AC range from attacks (ported with midi's recorder, from midi-qol test/combatRecorderAc.test.ts)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { narrowAC } from "./build/combatRecord.mjs";
+import { narrowAC } from "./build/acRange.mjs";
 
 test("narrows: a hit is at most its total, a miss more than its total", () => {
   const range = {};

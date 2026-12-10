@@ -1,5 +1,6 @@
-// Lifetime "career" stats, scoped to player characters (see careerScope) and stored on each actor as
-// flags.encounter-chronicle.career — so a character's history travels with it on export/import.
+// Lifetime "career" stats, scoped to player characters (see careerScope) and stored on each sidebar actor
+// as flags.encounter-chronicle.career (an unlinked token's go to its base actor) — so a character's
+// history travels with it on export/import.
 // GM-authoritative: only the GM folds an encounter's results in (one actor update per PC).
 
 import { MODULE_ID, settings } from "./settings.js";
@@ -22,10 +23,7 @@ export async function recordCareer(summary: Summary | undefined, encounterId: st
   if (!game.user?.isGM) return;
   const rounds = summary?.rounds ?? 0;
   const now = Date.now();
-  for (const row of rowsByActor(summary?.perActor)) {
-    if (!row.uuid) continue;
-    const doc = await fromUuid(row.uuid);
-    const actor = doc instanceof Actor ? doc : null;
+  for (const [actor, row] of await rowsByActor(summary?.perActor)) {
     if (!tracksCareer(actor)) continue;
     const prev: Career = actor.getFlag(MODULE_ID, CAREER_KEY) ?? {};
     if (prev.lastEncounterId && prev.lastEncounterId === encounterId) continue;
@@ -80,19 +78,27 @@ function mergeTally(prev: Record<string, number> | undefined, next: Record<strin
   return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]).slice(0, MAP_LIMIT));
 }
 
-/** One row per actor: an actor with several tokens in the fight has a row per token in the summary. */
-function rowsByActor(perActor: SummaryActor[] | undefined): SummaryActor[] {
-  const byUuid = new Map<string, SummaryActor>();
+/** The sidebar actor a row is about: an unlinked token's base actor, so its career outlives the token */
+async function careerActor(uuid: string): Promise<Actor.Implementation | null> {
+  const doc = await fromUuid(uuid);
+  if (!(doc instanceof Actor)) return null;
+  return doc.isToken ? game.actors?.get(doc.id ?? "") ?? null : doc;
+}
+
+/** One row per sidebar actor: several tokens of one actor (linked or not) in the fight are a row each in the summary. */
+async function rowsByActor(perActor: SummaryActor[] | undefined): Promise<[Actor.Implementation, SummaryActor][]> {
+  const byActor = new Map<string, [Actor.Implementation, SummaryActor]>();
   for (const row of perActor ?? []) {
-    if (!row.uuid) continue;
-    const prev = byUuid.get(row.uuid);
-    if (!prev) { byUuid.set(row.uuid, { ...row }); continue; }
+    const actor = row.uuid ? await careerActor(row.uuid) : null;
+    if (!actor?.id) continue;
+    const prev = byActor.get(actor.id)?.[1];
+    if (!prev) { byActor.set(actor.id, [actor, { ...row }]); continue; }
     for (const k of SUMMED) prev[k] = (prev[k] ?? 0) + (row[k] ?? 0);
     if ((row.maxHit ?? 0) > (prev.maxHit ?? 0)) { prev.maxHit = row.maxHit; prev.maxHitDetail = row.maxHitDetail; }
     prev.dealtTo = mergeTally(prev.dealtTo, row.dealtTo);
     prev.takenFrom = mergeTally(prev.takenFrom, row.takenFrom);
   }
-  return [...byUuid.values()];
+  return [...byActor.values()];
 }
 
 /** Career records for every player-owned actor that has one, for the leaderboard view. */

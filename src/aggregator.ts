@@ -4,7 +4,7 @@
 
 import { MODULE_ID, settings } from "./settings.js";
 import { summarize, attributeConcentration, type Summary } from "./summarize.js";
-import { pushEncounter, getEntry, setPageRenderer } from "./history.js";
+import { pushEncounter, getEntry, setPageRenderer, entryUuid } from "./history.js";
 import { recordCareer } from "./career.js";
 import { setTick, broadcastTick } from "./ticker.js";
 import { narrateEncounter, buildBrief, buildTimeline, aiConfigured, proseToHtml } from "./ai.js";
@@ -196,17 +196,21 @@ export async function closeEncounter(combat: ClosingCombat): Promise<void> {
 
   // The minimum-rounds setting governs only the chat card; history and career keep every fight.
   if (enc.rounds < settings.minRoundsForRecap) return;
-  if (settings.writeToJournal) {
-    // The timeline stands in for the narrative when no narrative will be generated.
-    const narrating = settings.aiNarrative && aiConfigured();
-    const html = await renderRecap(enc.summary, { expanded: true, timeline: narrating ? null : record.timeline });
-    await appendChronicleJournalPage(recordTitle(record), html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
-  }
+  // The chronicle journal links to the history entry, the one readable copy (its page follows the record)
+  if (settings.writeToJournal) await linkInChronicleJournal(record).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
   await postRecap(enc.summary, settings.postRecapTo, { recordId: record.id, timeline: record.timeline });
   announceReport(record.id, settings.aiNarrative && aiConfigured());
 
   // AI narrative (opt-in, GM-only, billable) — fire-and-forget so it never blocks the recap.
   narrateEncounter(enc, record.id).catch(err => console.error(`${MODULE_ID} | narrate failed`, err));
+}
+
+/** A page in the chronicle journal linking to an encounter's history entry */
+async function linkInChronicleJournal(record: HistoryRecord): Promise<void> {
+  const uuid = entryUuid(record.id);
+  if (!uuid) return;
+  const title = recordTitle(record);
+  await appendChronicleJournalPage(title, `<p>@UUID[${uuid}]{${foundry.utils.escapeHTML(title)}}</p>`);
 }
 
 /** Journal page title for a stored encounter: scene and local date/time. */

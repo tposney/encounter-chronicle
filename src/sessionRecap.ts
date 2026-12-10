@@ -104,7 +104,7 @@ export async function generateSessionRecap({ since, advance = true, plain = fals
   }
 
   await postChat(html);
-  await appendChronicleJournalPage(`${game.i18n.localize("EC.session.title")} — ${new Date().toLocaleDateString()}`, html);
+  if (settings.writeToJournal) await appendChronicleJournalPage(`${game.i18n.localize("EC.session.title")} — ${new Date().toLocaleDateString()}`, html);
   if (advance) await game.settings.set(MODULE_ID, MARKER, Math.max(...records.map(r => r.timestamp ?? 0)));
   ui.notifications?.info(game.i18n.localize("EC.session.done"));
 }
