@@ -2,22 +2,30 @@
 // Each row expands to the full recap card and its round-by-round timeline; rows can be re-posted to
 // chat, narrated or deleted, and the history exported.
 
-import { MODULE_ID, settings } from "./settings.mjs";
-import { getHistory, getEntry, removeEntry, clearHistory } from "./history.mjs";
-import { repostFromHistory, hiddenFoes, hideFoeNames, hideNamesInText } from "./aggregator.mjs";
-import { CareerSheet } from "./CareerSheet.mjs";
-import { generateSessionRecap } from "./sessionRecap.mjs";
-import { regenerateNarrative, systemPrompt, narrativeBrief, estimateRequest, aiConfigured } from "./ai.mjs";
-import { applyAwardConfig, awardLabels } from "./awards.mjs";
-import { historyMarkdown, historyCsv, download } from "./export.mjs";
+import { MODULE_ID, settings } from "./settings.js";
+import { getHistory, getEntry, removeEntry, clearHistory } from "./history.js";
+import { repostFromHistory, hiddenFoes, hideFoeNames, hideNamesInText } from "./aggregator.js";
+import { CareerSheet } from "./CareerSheet.js";
+import { BattleReport } from "./BattleReport.js";
+import { generateSessionRecap } from "./sessionRecap.js";
+import { regenerateNarrative, systemPrompt, narrativeBrief, estimateRequest, aiConfigured } from "./ai.js";
+import { applyAwardConfig, awardLabels } from "./awards.js";
+import { historyMarkdown, historyCsv, download } from "./export.js";
+import type { HistoryRecord } from "./model.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
 const TONES = ["heroic", "gritty", "dramatic", "comedic"];
 
+/** The value of a named field of the dialog's form */
+function formValue(form: HTMLFormElement | null, name: string): string {
+  const el = form?.elements.namedItem(name);
+  return el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? el.value : "";
+}
+
 export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
   #narrating = false;
-  static DEFAULT_OPTIONS = {
+  static override DEFAULT_OPTIONS = {
     id: "encounter-chronicle-browser",
     classes: ["encounter-chronicle", "ec-browser-app"],
     window: { title: "EC.browser.title", icon: "fas fa-scroll", resizable: true },
@@ -25,6 +33,7 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
     actions: {
       toggle: ChronicleBrowser.#onToggle,
       repost: ChronicleBrowser.#onRepost,
+      report: ChronicleBrowser.#onReport,
       narrate: ChronicleBrowser.#onNarrate,
       delete: ChronicleBrowser.#onDelete,
       clearAll: ChronicleBrowser.#onClearAll,
@@ -35,14 +44,14 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
     }
   };
 
-  static PARTS = {
+  static override PARTS = {
     body: { template: `modules/${MODULE_ID}/templates/chronicle-browser.hbs`, scrollable: [".ec-history"] }
   };
 
-  async _prepareContext(options) {
+  override async _prepareContext(options: foundry.applications.api.ApplicationV2.RenderOptions) {
     const ctx = await super._prepareContext(options);
     const isGM = !!game.user?.isGM;
-    ctx.entries = (await getHistory()).reverse().map(e => {
+    const entries = (await getHistory()).reverse().map(e => {
       const entry = { ...e, summary: applyAwardConfig(e.summary), when: e.timestamp ? new Date(e.timestamp).toLocaleString() : "", killCount: e.summary?.kills?.length ?? 0 };
       // Players get the read-only view, with foes' names hidden when midi-qol hides them.
       const hidden = isGM ? null : hiddenFoes(entry.summary);
@@ -53,26 +62,29 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
       }
       return entry;
     });
-    ctx.ecLabels = awardLabels();
-    ctx.isGM = isGM;
-    ctx.canNarrate = isGM;
-    return ctx;
+    return Object.assign(ctx, { entries, ecLabels: awardLabels(), isGM, canNarrate: isGM });
   }
 
-  static #onToggle(event, target) {
+  static #onToggle(this: ChronicleBrowser, _event: Event, target: HTMLElement) {
     target.closest(".ec-history-entry")?.classList.toggle("expanded");
   }
 
-  static async #onRepost(event, target) {
-    await repostFromHistory(target.dataset.entryId);
+  static async #onReport(this: ChronicleBrowser, _event: Event, target: HTMLElement) {
+    const id = target.dataset.entryId;
+    if (id) await BattleReport.show(id);
+  }
+
+  static async #onRepost(this: ChronicleBrowser, _event: Event, target: HTMLElement) {
+    const id = target.dataset.entryId;
+    if (id) await repostFromHistory(id);
   }
 
   /** Ask for a tone and an optional GM note, showing the request's estimated size, then (re)generate. */
-  static async #onNarrate(event, target) {
+  static async #onNarrate(this: ChronicleBrowser, _event: Event, target: HTMLElement) {
     if (this.#narrating) return;                       // one at a time; the call takes seconds
     const entryId = target.dataset.entryId;
-    const entry = await getEntry(entryId);
-    if (!entry) return;
+    const entry = entryId ? await getEntry(entryId) : null;
+    if (!entryId || !entry) return;
     if (!aiConfigured()) { ui.notifications?.warn(game.i18n.localize("EC.ai.notConfigured")); return; }
     const choice = await ChronicleBrowser.#askNarrateOptions(entry);
     if (!choice) return;
@@ -90,7 +102,7 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
     }
   }
 
-  static async #askNarrateOptions(entry) {
+  static async #askNarrateOptions(entry: HistoryRecord): Promise<{ tone: string, note: string } | null> {
     const current = settings.aiTone || "heroic";
     const est = estimateRequest(systemPrompt(current), narrativeBrief(entry, ""));
     const options = TONES.map(t => `<option value="${t}" ${t === current ? "selected" : ""}>${game.i18n.localize(`EC.settings.aiTone.${t}`)}</option>`).join("");
@@ -104,18 +116,19 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
       content,
       ok: {
         label: game.i18n.localize("EC.narrate.generate"),
-        callback: (event, button) => ({ tone: button.form.elements.tone.value, note: button.form.elements.note.value })
+        callback: (_event: PointerEvent | SubmitEvent, button: HTMLButtonElement) => ({ tone: formValue(button.form, "tone"), note: formValue(button.form, "note") })
       },
       rejectClose: false
     });
   }
 
-  static async #onDelete(event, target) {
-    await removeEntry(target.dataset.entryId);
+  static async #onDelete(this: ChronicleBrowser, _event: Event, target: HTMLElement) {
+    const id = target.dataset.entryId;
+    if (id) await removeEntry(id);
     this.render();
   }
 
-  static async #onClearAll() {
+  static async #onClearAll(this: ChronicleBrowser) {
     const ok = await DialogV2.confirm({
       window: { title: game.i18n.localize("EC.browser.clearAll") },
       content: `<p>${game.i18n.localize("EC.browser.clearConfirm")}</p>`
@@ -127,7 +140,7 @@ export class ChronicleBrowser extends HandlebarsApplicationMixin(ApplicationV2) 
     new CareerSheet().render(true);
   }
 
-  static async #onSessionRecap() {
+  static async #onSessionRecap(this: ChronicleBrowser) {
     await generateSessionRecap();
     this.render();
   }

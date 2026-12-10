@@ -1,21 +1,24 @@
 // Pure award/highlight engine: events in -> summary out. No Foundry dependencies, so it is
 // trivially unit-testable. Missing fields skip an award rather than throwing.
 
-export const DEFAULT_MVP_WEIGHTS = { damage: 1, kill: 25, clutchSave: 15, heal: 0.5 };
+import { present } from "./util.js";
+import type { ChronicleEvent, Difficulty, EndState, HitDetail, MvpWeights, Participant } from "./model.js";
+
+export const DEFAULT_MVP_WEIGHTS: MvpWeights = { damage: 1, kill: 25, clutchSave: 15, heal: 0.5 };
 
 const CONCENTRATION_WINDOW_MS = 30000;
 
 /** Events in telling order: a concentration save and its end, which midi resolves before it
  *  finishes the attack that caused them, follow that attack. */
-export function narrativeOrder(events) {
+export function narrativeOrder(events: ChronicleEvent[]): ChronicleEvent[] {
   const ids = new Set(events.map(e => e.id));
-  const followers = new Map();
+  const followers = new Map<string, ChronicleEvent[]>();
   for (const e of events) {
     if (!e.afterEventId || !ids.has(e.afterEventId) || e.afterEventId === e.id) continue;
     if (!followers.has(e.afterEventId)) followers.set(e.afterEventId, []);
-    followers.get(e.afterEventId).push(e);
+    followers.get(e.afterEventId)!.push(e);
   }
-  const out = [];
+  const out: ChronicleEvent[] = [];
   for (const e of events) {
     if (e.afterEventId && ids.has(e.afterEventId) && e.afterEventId !== e.id) continue;
     out.push(e);
@@ -29,15 +32,15 @@ export function narrativeOrder(events) {
  *  of the damage to the caster nearest in time. Times are when the GM received each event (recvAt):
  *  midi finishes a workflow after its concentration check, so the damage can arrive after the end.
  *  Mutates the concentrationEnded events. */
-export function attributeConcentration(events) {
-  const near = (a, b) => a.recvAt != null && Math.abs(a.recvAt - b.recvAt) <= CONCENTRATION_WINDOW_MS;
+export function attributeConcentration(events: ChronicleEvent[]): ChronicleEvent[] {
+  const near = (a: ChronicleEvent, b: ChronicleEvent) => a.recvAt != null && Math.abs(a.recvAt - b.recvAt!) <= CONCENTRATION_WINDOW_MS;
   for (const end of events) {
     if (end.kind !== "concentrationEnded" || end.brokenByUuid || end.recvAt == null) continue;
     const failed = events.some(e => e.kind === "concentrationSave" && e.success === false && e.sourceUuid === end.sourceUuid && near(e, end));
     if (!failed && !end.downed) continue;
     const hits = events.filter(e => e.sourceUuid && e.sourceUuid !== end.sourceUuid && near(e, end)
       && (e.damageByTarget ?? []).some(t => t.uuid === end.sourceUuid && (t.amount ?? 0) > 0));
-    const hit = hits.sort((a, b) => Math.abs(a.recvAt - end.recvAt) - Math.abs(b.recvAt - end.recvAt))[0];
+    const hit = hits.sort((a, b) => Math.abs(a.recvAt! - end.recvAt!) - Math.abs(b.recvAt! - end.recvAt!))[0];
     if (!hit) continue;
     Object.assign(end, { brokenByUuid: hit.sourceUuid, brokenByTokenUuid: hit.sourceTokenUuid, brokenByName: hit.sourceName, brokenByDisposition: hit.sourceDisposition, afterEventId: hit.id });
     const save = events.find(e => e.kind === "concentrationSave" && e.success === false && e.sourceUuid === end.sourceUuid && near(e, end) && !e.afterEventId);
@@ -46,40 +49,96 @@ export function attributeConcentration(events) {
   return events;
 }
 
-/**
- * @param {object} encounter  { rounds, events: ChronicleEvent[], combatants: [...] }
- * @param {object} [weights]   partial override of DEFAULT_MVP_WEIGHTS
- * @returns {object} summary
- */
-export function summarize(encounter, weights) {
+/** What summarize reads of an encounter */
+export interface SummaryInput {
+  rounds?: number;
+  events?: ChronicleEvent[];
+  endState?: EndState[];
+  difficulty?: Difficulty | null;
+}
+
+/** One combatant's running totals */
+interface Tally {
+  key: string;
+  uuid: string;
+  name: string;
+  disposition?: number;
+  damage: number;
+  healing: number;
+  damageTaken: number;
+  kills: number;
+  hits: number;
+  misses: number;
+  nat20: number;
+  nat1: number;
+  crits: number;
+  fumbles: number;
+  maxHit: number;
+  maxHitDetail?: HitDetail;
+  savesMade: number;
+  savesFailed: number;
+  conditionsInflicted: number;
+  score: number;
+  img?: string | null;
+  reactions: number;
+  spellSlots: number;
+  slotLevels: Record<number, number>;
+  consumables: number;
+  deathSuccesses: number;
+  deathFailures: number;
+  stabilized: number;
+  concentrationLost: number;
+  concentrationBroken: number;
+  lostTo: string[];
+  dealtTo: Record<string, number>;
+  takenFrom: Record<string, number>;
+}
+
+type TallyNumber = { [K in keyof Tally]-?: Tally[K] extends number ? K : never }[keyof Tally];
+
+export interface BiggestHit {
+  value: number;
+  sourceName?: string | null;
+  sourceDisposition?: number;
+  itemName?: string | null;
+  targetName?: string | null;
+  round?: number;
+  cpr: boolean;
+}
+
+export type Summary = ReturnType<typeof summarize>;
+export type SummaryActor = Summary["perActor"][number];
+
+/** @param weights partial override of DEFAULT_MVP_WEIGHTS */
+export function summarize(encounter: SummaryInput | null | undefined, weights?: Partial<MvpWeights> | null) {
   const MVP_WEIGHTS = { ...DEFAULT_MVP_WEIGHTS, ...(weights ?? {}) };
   const events = encounter?.events ?? [];
   // Final state per actor, when it was captured. A drop to 0 HP is an event; whether it was a death
   // is a state — a character healed back up before the fight ended is not a casualty.
   const endByUuid = new Map((encounter?.endState ?? []).map(e => [e.uuid, e]));
-  const isFatal = (uuid) => {
-    const end = endByUuid.get(uuid);
+  const isFatal = (uuid: string | null | undefined) => {
+    const end = uuid ? endByUuid.get(uuid) : undefined;
     if (!end) return true;            // gone from the field (or no snapshot) — treat as a death
     return end.dead || end.hp <= 0;
   };
   // An actor fighting with several tokens (five tokens of one linked goblin actor) is counted per
   // token; otherwise per actor, so events that only know the actor (conditions) still land in the
   // same row. `uuid` stays the actor's, for career stats.
-  const tokensByActor = new Map();
-  const noteToken = (uuid, tokenUuid) => {
+  const tokensByActor = new Map<string, Set<string>>();
+  const noteToken = (uuid: string | null | undefined, tokenUuid: string | null | undefined) => {
     if (!uuid || !tokenUuid) return;
     if (!tokensByActor.has(uuid)) tokensByActor.set(uuid, new Set());
-    tokensByActor.get(uuid).add(tokenUuid);
+    tokensByActor.get(uuid)!.add(tokenUuid);
   };
   for (const ev of events) {
     noteToken(ev.sourceUuid, ev.sourceTokenUuid);
     for (const t of [...(ev.targets ?? []), ...(ev.damageByTarget ?? [])]) noteToken(t.uuid, t.tokenUuid);
   }
-  const keyFor = (uuid, tokenUuid) => ((tokensByActor.get(uuid)?.size ?? 0) > 1 ? (tokenUuid ?? uuid) : uuid);
+  const keyFor = (uuid: string, tokenUuid: string | null | undefined) => ((tokensByActor.get(uuid)?.size ?? 0) > 1 ? (tokenUuid ?? uuid) : uuid);
 
-  const byActor = new Map(); // key -> { uuid, name, damage, healing, kills, hits, misses, nat20, nat1, score, ... }
+  const byActor = new Map<string, Tally>();
 
-  const bucket = (uuid, name, disposition, tokenUuid) => {
+  const bucket = (uuid: string | null | undefined, name: string | null | undefined, disposition: number | undefined, tokenUuid: string | null | undefined): Tally | null => {
     if (!uuid) return null;
     const key = keyFor(uuid, tokenUuid);
     let b = byActor.get(key);
@@ -97,12 +156,12 @@ export function summarize(encounter, weights) {
     return b;
   };
 
-  let biggestHit = null; // { value, sourceName, itemName, targetName, round }
+  let biggestHit: BiggestHit | null = null;
   let partyDamage = 0, enemyDamage = 0;
-  const killEvents = [];
-  const reviveEvents = [];
-  const damageByType = {};      // type -> total dealt
-  const conditionCounts = {};   // label -> count
+  const killEvents: ChronicleEvent[] = [];
+  const reviveEvents: ChronicleEvent[] = [];
+  const damageByType: Record<string, number> = {};      // type -> total dealt
+  const conditionCounts: Record<string, number> = {};   // label -> count
 
   for (const ev of events) {
     const src = bucket(ev.sourceUuid, ev.sourceName, ev.sourceDisposition, ev.sourceTokenUuid);
@@ -189,8 +248,8 @@ export function summarize(encounter, weights) {
     // Damage *dealt by* each side, keyed on the source's disposition (lines up with the per-actor
     // totals). Sources with no clear allegiance (neutral, environment) count toward neither.
     if ((ev.totalDamage ?? 0) > 0) {
-      if (ev.sourceDisposition === 1) partyDamage += ev.totalDamage;
-      else if (ev.sourceDisposition === -1) enemyDamage += ev.totalDamage;
+      if (ev.sourceDisposition === 1) partyDamage += ev.totalDamage!;
+      else if (ev.sourceDisposition === -1) enemyDamage += ev.totalDamage!;
     }
   }
 
@@ -203,7 +262,7 @@ export function summarize(encounter, weights) {
   // Most "party" awards prefer allies (disposition 1); fall back to everyone if disposition is unknown.
   const friendly = actors.filter(a => a.disposition === 1);
   const pool = friendly.length ? friendly : actors;
-  const topOf = (arr, key) => arr.filter(a => (a[key] ?? 0) > 0).sort((a, b) => b[key] - a[key])[0] ?? null;
+  const topOf = (arr: Tally[], key: TallyNumber) => arr.filter(a => (a[key] ?? 0) > 0).sort((a, b) => b[key] - a[key])[0] ?? null;
 
   const mvp = topOf(pool, "score");
   const tank = topOf(pool, "damageTaken");
@@ -220,7 +279,7 @@ export function summarize(encounter, weights) {
   const firstBlood = firstKill ? { name: firstKill.sourceName, targetName: firstKill.targets?.[0]?.name, round: firstKill.round } : null;
 
   // Multikill — most kills by one source within a single round (>= 2).
-  const perSourceRound = {};
+  const perSourceRound: Record<string, { name?: string | null, round?: number, count: number }> = {};
   for (const k of killEvents) {
     if (k.unattributed || !k.sourceUuid) continue;
     const key = `${k.sourceUuid}|${k.round ?? 0}`;
@@ -234,9 +293,9 @@ export function summarize(encounter, weights) {
   const conditions = Object.entries(conditionCounts).sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count }));
 
   const endState = encounter?.endState ?? [];
-  const topKey = (map) => Object.entries(map ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const topKey = (map: Record<string, number> | undefined) => Object.entries(map ?? {}).sort((a, b) => b[1] - a[1])[0]?.[0];
   const killMeta = killEvents.map(k => {
-    const t = k.targets?.[0] ?? {};
+    const t: Participant = k.targets?.[0] ?? {};
     return {
       sourceUuid: k.sourceUuid, sourceName: k.sourceName,
       targetUuid: t.uuid, targetName: t.name, targetDisposition: t.disposition,
@@ -254,13 +313,13 @@ export function summarize(encounter, weights) {
     biggestHit,
     kills: killMeta,
     foeDeaths: killMeta.filter(k => k.fatal && k.targetDisposition === -1).length,
-    partyLosses: killMeta.filter(k => k.fatal && k.targetDisposition === 1).map(k => k.targetName).filter(Boolean),
+    partyLosses: killMeta.filter(k => k.fatal && k.targetDisposition === 1).map(k => k.targetName).filter(present),
     // Went down and got back up: narrated as a near miss, never as a casualty.
     knockdowns: killMeta.filter(k => !k.fatal).map(k => ({ name: k.targetName, disposition: k.targetDisposition, round: k.round })).filter(k => k.name),
     revives: reviveEvents.map(r => ({ sourceName: r.sourceName, targetName: r.targets?.[0]?.name, itemName: r.itemName, round: r.round, unattributed: !!r.unattributed })),
     endState: endState.length ? endState : undefined,
-    stillDown: endState.filter(e => e.disposition === 1 && (e.dead || e.hp <= 0)).map(e => e.name).filter(Boolean),
-    partyStanding: endState.filter(e => e.disposition === 1 && !e.dead && e.hp > 0).map(e => e.name).filter(Boolean),
+    stillDown: endState.filter(e => e.disposition === 1 && (e.dead || e.hp <= 0)).map(e => e.name).filter(present),
+    partyStanding: endState.filter(e => e.disposition === 1 && !e.dead && e.hp > 0).map(e => e.name).filter(present),
     luckiest: luckiest ? { name: luckiest.name, nat20: luckiest.nat20 } : null,
     unluckiest: unluckiest ? { name: unluckiest.name, nat1: unluckiest.nat1 } : null,
     whiffer: whiffer ? { name: whiffer.name, misses: whiffer.misses } : null,
@@ -290,7 +349,7 @@ export function summarize(encounter, weights) {
 
 /** Damage dealt per combatant for the recap's bar chart: the top dealers, each with its bar as a
  *  percentage of the highest, and its side (party / foe / other). */
-function damageChart(actors, limit = 8) {
+function damageChart(actors: Tally[], limit = 8) {
   const rows = actors.filter(a => a.damage > 0).sort((a, b) => b.damage - a.damage).slice(0, limit);
   const max = rows[0]?.damage ?? 0;
   return rows.map(a => ({

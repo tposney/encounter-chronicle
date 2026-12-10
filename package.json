@@ -1,0 +1,17 @@
+{
+  "name": "encounter-chronicle",
+  "version": "0.8.0",
+  "description": "Combat recaps, encounter history and career stats for dnd5e / midi-qol",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit -p . && node tools/build.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node tools/build-tests.mjs && node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "fvtt-types": "14.370.0-beta.20261107215328",
+    "typescript": "~5.9.3"
+  }
+}

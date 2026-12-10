@@ -1,17 +1,30 @@
 // Optional AI narrative: turns an encounter's event log into a prose battle report and writes it to
 // the campaign journal. GM-only, opt-in, billable. Provider-agnostic (Anthropic / Ollama / custom).
 
-import { MODULE_ID, settings } from "./settings.mjs";
-import { narrativeOrder } from "./summarize.mjs";
-import { getEntry, updateEntry } from "./history.mjs";
-import { appendChronicleJournalPage } from "./journal.mjs";
+import { MODULE_ID, settings } from "./settings.js";
+import { narrativeOrder, type Summary } from "./summarize.js";
+import { getEntry, updateEntry } from "./history.js";
+import { appendChronicleJournalPage } from "./journal.js";
+import { present } from "./util.js";
+import { announceNarrative } from "./report.js";
+import type { ChronicleEvent, Encounter, HistoryRecord, TimelineRound } from "./model.js";
+
+interface AnthropicResponse { content?: { type?: string, text?: string }[] }
+interface OllamaResponse { message?: { content?: string } }
+interface CustomResponse { choices?: { message?: { content?: string } }[], content?: string }
+interface CustomRequestBody {
+  model: string;
+  max_tokens: number;
+  messages: { role: string, content: string }[];
+  reasoning?: { enabled: boolean };
+}
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 const REQUEST_TIMEOUT_MS = 120000;
 // The event part of a brief is capped so a long fight's record stays a reasonable size in history.
 const MAX_EVENT_CHARS = 12000;
 
-export function systemPrompt(toneOverride) {
+export function systemPrompt(toneOverride?: string): string {
   const tone = toneOverride || settings.aiTone || "heroic";
   const len = settings.aiLength || 150;
   return [
@@ -34,16 +47,16 @@ export function systemPrompt(toneOverride) {
   ].join("\n");
 }
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** "Sodden Corpse, Sodden Corpse, …" -> "Sodden Corpse ×11" */
-function tallyNames(names) {
-  const counts = new Map();
+function tallyNames(names: string[]): string {
+  const counts = new Map<string, number>();
   for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
   return [...counts].map(([n, c]) => c > 1 ? `${n} ×${c}` : n).join(", ");
 }
 
-export function describeEvent(e) {
+export function describeEvent(e: ChronicleEvent): string | null {
   const who = e.sourceName || "Someone";
   const tgt = (e.targets ?? []).map(t => t.name).filter(Boolean).join(", ");
   const dmg = e.totalDamage ?? 0;
@@ -55,7 +68,7 @@ export function describeEvent(e) {
     case "damage":
       return `${who} used ${e.itemName || "an ability"}${tgt ? ` on ${tgt}` : ""}${dmg > 0 ? ` for ${dmg} damage` : ""}.`;
     case "heal": {
-      const self = (e.targets ?? []).length === 1 && e.targets[0].uuid === e.sourceUuid;
+      const self = (e.targets ?? []).length === 1 && e.targets![0].uuid === e.sourceUuid;
       const amount = Math.abs(dmg);
       if (self) return e.itemName ? `${who} used ${e.itemName}, regaining ${amount} hit points.` : `${who} regained ${amount} hit points.`;
       return `${who} healed ${tgt || "an ally"} for ${amount}${e.itemName ? ` with ${e.itemName}` : ""}.`;
@@ -91,9 +104,9 @@ const MAX_TIMELINE_LINES = 300;
 
 /** The encounter as round-by-round lines, runs of identical lines collapsed ("… ×4"), for the browser's
  *  timeline and exports. Stored with the history record (the event log itself is not kept). */
-export function buildTimeline(enc) {
-  const rounds = [];
-  let current = null, pending = null, count = 0, lines = 0;
+export function buildTimeline(enc: Pick<Encounter, "events">): TimelineRound[] {
+  const rounds: TimelineRound[] = [];
+  let current: TimelineRound | null = null, pending: string | null = null, count = 0, lines = 0;
   const flush = () => {
     if (pending && current) current.lines.push(count > 1 ? `${pending.replace(/\.$/, "")} ×${count}.` : pending);
     pending = null; count = 0;
@@ -111,19 +124,19 @@ export function buildTimeline(enc) {
 }
 
 /** A compact, factual brief the model turns into prose. Built from the in-memory encounter. */
-export function buildBrief(enc) {
-  const s = enc.summary ?? {};
-  const lines = [];
-  const allies = (enc.combatants ?? []).filter(c => c.disposition === 1).map(c => c.name).filter(Boolean);
-  const foes = (enc.combatants ?? []).filter(c => c.disposition === -1).map(c => c.name).filter(Boolean);
+export function buildBrief(enc: Encounter): string {
+  const s: Partial<Summary> = enc.summary ?? {};
+  const lines: string[] = [];
+  const allies = (enc.combatants ?? []).filter(c => c.disposition === 1).map(c => c.name).filter(present);
+  const foes = (enc.combatants ?? []).filter(c => c.disposition === -1).map(c => c.name).filter(present);
   if (allies.length) lines.push(`Party: ${tallyNames(allies)}.`);
   if (foes.length) lines.push(`Foes: ${tallyNames(foes)}.`);
   lines.push(`Rounds: ${s.rounds ?? enc.rounds ?? "?"}.`);
 
   // Collapse runs of identical events — a ticking aura can emit the same line dozens of times,
   // drowning the round and eating the event budget.
-  let round = null, pending = null, pendingCount = 0, eventChars = 0, truncated = false;
-  const push = (line) => { eventChars += line.length + 1; lines.push(line); };
+  let round: number | null | undefined = null, pending: string | null = null, pendingCount = 0, eventChars = 0, truncated = false;
+  const push = (line: string) => { eventChars += line.length + 1; lines.push(line); };
   const flush = () => {
     if (pending) push(pendingCount > 1 ? `- ${pending.replace(/\.$/, "")} ×${pendingCount}.` : `- ${pending}`);
     pending = null; pendingCount = 0;
@@ -147,14 +160,14 @@ export function buildBrief(enc) {
 }
 
 /** The parts of a brief derivable from the summary alone — shared with regeneration from history. */
-function summaryLines(s, splitKnown) {
-  const lines = [];
+function summaryLines(s: Partial<Summary>, splitKnown: boolean): string[] {
+  const lines: string[] = [];
 
   // State attribution explicitly rather than leaving it to be inferred from the round lines —
   // models otherwise collapse every kill onto whoever is named as the standout.
   // A kill event can carry an effect's name (e.g. "Spiritual Weapon") while belonging to the
   // caster's actor; resolve back to the actor so one killer never appears under two labels.
-  const nameByUuid = new Map((s.perActor ?? []).filter(a => a.uuid).map(a => [a.uuid, a.name]));
+  const nameByUuid = new Map((s.perActor ?? []).filter(a => a.uuid).map((a): [string | null | undefined, string] => [a.uuid, a.name]));
   const kills = (s.kills ?? []).map(k => {
     if (k.unattributed) return `${k.targetName || "a combatant"} fell (killer unrecorded)`;
     const who = nameByUuid.get(k.sourceUuid) ?? k.sourceName;
@@ -171,7 +184,7 @@ function summaryLines(s, splitKnown) {
   // ("Tally:", "Biggest single hit:") gets echoed verbatim into the prose; sentences do not.
   const active = (s.perActor ?? []).filter(a => a.damage || a.healing || a.kills);
   for (const a of active) {
-    const bits = [];
+    const bits: string[] = [];
     if (a.damage) bits.push(`dealt ${a.damage} damage`);
     if (a.kills) bits.push(`scored ${plural(a.kills, "kill")}`);
     if (a.healing) bits.push(`restored ${plural(a.healing, "hit point")}`);
@@ -181,7 +194,7 @@ function summaryLines(s, splitKnown) {
   // Stated before the awards so the closing state is the last thing about anyone's fate the model reads.
   const knocked = s.knockdowns ?? [];
   if (knocked.length) {
-    const names = tallyNames(knocked.map(k => k.name).filter(Boolean));
+    const names = tallyNames(knocked.map(k => k.name).filter(present));
     lines.push(`${names} dropped to 0 hit points during the fight but ${knocked.length === 1 ? "was" : "were"} back up before it ended. ${knocked.length === 1 ? "This is not a death" : "These are not deaths"} and must not be narrated as one.`);
   }
   if (s.stillDown?.length) lines.push(`When the fighting stopped ${tallyNames(s.stillDown)} was still down.`);
@@ -194,28 +207,28 @@ function summaryLines(s, splitKnown) {
 }
 
 /** Who actually died, split by side — stated as fact so the model never has to infer it. */
-function deathSplitLine(s, allyNames) {
+function deathSplitLine(s: Partial<Summary>, allyNames: Set<string> | null): string | null {
   // Only takedowns nobody got up from. The tally above counts every drop; this counts casualties.
   const deaths = (s.kills ?? []).filter(k => k.fatal !== false);
   const total = deaths.length;
   if (!total) return null;
-  let foes = s.foeDeaths;
-  let losses = s.partyLosses;
+  let foes: number | undefined = s.foeDeaths;
+  let losses: string[] | undefined = s.partyLosses;
   if (foes == null || losses == null) {                    // records predating the split
     const withDisp = deaths.filter(k => k.targetDisposition != null);
     if (withDisp.length === total) {                       // per-kill disposition survived
-      losses = withDisp.filter(k => k.targetDisposition === 1).map(k => k.targetName).filter(Boolean);
+      losses = withDisp.filter(k => k.targetDisposition === 1).map(k => k.targetName).filter(present);
       foes = withDisp.filter(k => k.targetDisposition === -1).length;
     } else if (allyNames?.size) {                          // infer from the party roster
-      losses = deaths.map(k => k.targetName).filter(n => allyNames.has(n));
+      losses = deaths.map(k => k.targetName).filter((n): n is string => present(n) && allyNames.has(n));
       foes = total - losses.length;
     } else {
       // No disposition and no roster: still state who died and how often, which is pure fact and
       // gives the model the per-victim counts it otherwise guesses at.
-      const byTarget = new Map();
+      const byTarget = new Map<string, number>();
       for (const k of deaths) if (k.targetName) byTarget.set(k.targetName, (byTarget.get(k.targetName) ?? 0) + 1);
       if (!byTarget.size) return null;
-      const times = n => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
+      const times = (n: number) => n === 1 ? "once" : n === 2 ? "twice" : `${n} times`;
       return [...byTarget].map(([n, c]) => `${n} fell ${times(c)}`).join(", ") + ".";
     }
   }
@@ -229,19 +242,19 @@ function deathSplitLine(s, allyNames) {
  * Fallback brief for stored records saved before `brief` was persisted (or whose brief was lost).
  * The event log is gone, so the model is told not to invent a sequence it cannot know.
  */
-export function buildBriefFromSummary(record) {
-  const s = record?.summary ?? {};
-  const lines = [];
+export function buildBriefFromSummary(record: HistoryRecord | null | undefined): string {
+  const s: Partial<Summary> = record?.summary ?? {};
+  const lines: string[] = [];
   if (record?.sceneName) lines.push(`Scene: ${record.sceneName}.`);
   lines.push(`Rounds: ${s.rounds ?? "?"}.`);
-  const named = (s.perActor ?? []).map(a => a.name).filter(Boolean);
+  const named = (s.perActor ?? []).map(a => a.name).filter(present);
   if (named.length) lines.push(`Combatants: ${tallyNames(named)}.`);
   const split = deathSplitLine(s, null);
   lines.push(...summaryLines(s, !!split));
   if (split) lines.push(split);
   if (s.tank?.damageTaken) lines.push(`${s.tank.name} took the most punishment, ${s.tank.damageTaken} damage.`);
   if (s.conditions?.length) {
-    const times = n => n === 1 ? "once" : `${n} times`;
+    const times = (n: number) => n === 1 ? "once" : `${n} times`;
     const [first, ...rest] = s.conditions;
     const tail = rest.map(x => `${x.label} ${times(x.count)}`);
     lines.push(`${first.label} landed ${times(first.count)}${tail.length ? `, ${tail.join(", ")}` : ""}.`);
@@ -250,7 +263,7 @@ export function buildBriefFromSummary(record) {
   return lines.join("\n");
 }
 
-async function callAnthropic(system, brief, model = settings.aiModel) {
+async function callAnthropic(system: string, brief: string, model: string = settings.aiModel): Promise<string> {
   const key = settings.aiApiKey;
   if (!key) throw new Error("No Anthropic API key set");
   const res = await fetch(ANTHROPIC_URL, {
@@ -265,11 +278,11 @@ async function callAnthropic(system, brief, model = settings.aiModel) {
     body: JSON.stringify({ model, max_tokens: 1024, system, messages: [{ role: "user", content: brief }] })
   });
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const data = await res.json();
+  const data: AnthropicResponse = await res.json();
   return (data.content ?? []).filter(c => c.type === "text").map(c => c.text).join("").trim();
 }
 
-async function callOllama(system, brief, model = settings.aiModel) {
+async function callOllama(system: string, brief: string, model: string = settings.aiModel): Promise<string> {
   const base = settings.aiEndpoint || "http://localhost:11434";
   const res = await fetch(`${base.replace(/\/$/, "")}/api/chat`, {
     method: "POST",
@@ -278,26 +291,35 @@ async function callOllama(system, brief, model = settings.aiModel) {
     body: JSON.stringify({ model, stream: false, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
   });
   if (!res.ok) throw new Error(`Ollama ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const data = await res.json();
+  const data: OllamaResponse = await res.json();
   return (data.message?.content ?? "").trim();
 }
 
-async function callCustom(system, brief, model = settings.aiModel) {
+/** The body of a custom (OpenAI-compatible) request. OpenRouter is asked not to reason first unless the GM allows it:
+ *  hidden reasoning is billed as output and counts against max_tokens, which can cut the narrative short. Other
+ *  servers get no reasoning field, which some (OpenAI's) reject. */
+export function customRequestBody(url: string, model: string, system: string, brief: string, reasoningOff = true): CustomRequestBody {
+  const body: CustomRequestBody = { model, max_tokens: 1024, messages: [{ role: "system", content: system }, { role: "user", content: brief }] };
+  if (reasoningOff && /^https:\/\/openrouter\.ai\//.test(url)) body.reasoning = { enabled: false };
+  return body;
+}
+
+async function callCustom(system: string, brief: string, model: string = settings.aiModel): Promise<string> {
   const url = settings.aiEndpoint;
   if (!url) throw new Error("No custom endpoint set");
-  const headers = { "content-type": "application/json" };
+  const headers: Record<string, string> = { "content-type": "application/json" };
   if (settings.aiApiKey) headers.authorization = `Bearer ${settings.aiApiKey}`;
   const res = await fetch(url, {
     method: "POST", headers,
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    body: JSON.stringify({ model, max_tokens: 1024, messages: [{ role: "system", content: system }, { role: "user", content: brief }] })
+    body: JSON.stringify(customRequestBody(url, model, system, brief, settings.aiReasoningOff))
   });
   if (!res.ok) throw new Error(`Custom ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const data = await res.json();
+  const data: CustomResponse = await res.json();
   return (data.choices?.[0]?.message?.content ?? data.content ?? "").trim();
 }
 
-function callProvider(system, content, model) {
+function callProvider(system: string, content: string, model: string): Promise<string> {
   switch (settings.aiProvider) {
     case "ollama": return callOllama(system, content, model);
     case "custom": return callCustom(system, content, model);
@@ -306,7 +328,7 @@ function callProvider(system, content, model) {
 }
 
 /** Provider-agnostic call. On failure, retries once with the fallback model when one is set. */
-export async function callLLM(system, content) {
+export async function callLLM(system: string, content: string): Promise<string> {
   try {
     return await callProvider(system, content, settings.aiModel);
   } catch (err) {
@@ -318,7 +340,7 @@ export async function callLLM(system, content) {
 }
 
 /** A rough size of a request: about 4 characters per token, and the response capped at max_tokens. */
-export function estimateRequest(system, brief) {
+export function estimateRequest(system: string | undefined, brief: string | undefined): { inputTokens: number, outputTokens: number } {
   const inputTokens = Math.ceil(((system?.length ?? 0) + (brief?.length ?? 0)) / 4);
   const outputTokens = Math.min(1024, Math.ceil((settings.aiLength || 150) * 1.6));
   return { inputTokens, outputTokens };
@@ -326,7 +348,7 @@ export function estimateRequest(system, brief) {
 
 /** Whether the current provider can be called: Ollama is local, a custom endpoint needs its URL
  *  (a local OpenAI-compatible server may need no key), Anthropic needs a key. */
-export function aiConfigured() {
+export function aiConfigured(): boolean {
   switch (settings.aiProvider) {
     case "ollama": return true;
     case "custom": return !!settings.aiEndpoint;
@@ -334,12 +356,12 @@ export function aiConfigured() {
   }
 }
 
-export async function generateNarrative(enc) {
+export async function generateNarrative(enc: Encounter): Promise<string> {
   return callLLM(systemPrompt(), [...locationLines(enc.sceneId), buildBrief(enc)].join("\n"));
 }
 
 /** Wrap prose (with blank-line paragraphs) into safe HTML. */
-export function proseToHtml(prose) {
+export function proseToHtml(prose: string): string {
   return `<p>${foundry.utils.escapeHTML(prose).replace(/\n{2,}/g, "</p><p>").replace(/\n/g, "<br>")}</p>`;
 }
 
@@ -347,9 +369,9 @@ export function proseToHtml(prose) {
  * Journal body for a narrative: the prose plus a compact fact line, so the page is scannable
  * instead of an undifferentiated wall of text.
  */
-function narrativePageHtml(prose, summary) {
-  const s = summary ?? {};
-  const bits = [];
+function narrativePageHtml(prose: string, summary: Summary | undefined): string {
+  const s: Partial<Summary> = summary ?? {};
+  const bits: string[] = [];
   if (s.rounds) bits.push(plural(s.rounds, "round"));
   if (s.kills?.length) bits.push(plural(s.kills.length, "kill"));
   if (typeof s.partyDamage === "number") bits.push(`${s.partyDamage} damage dealt, ${s.enemyDamage} taken`);
@@ -361,36 +383,38 @@ function narrativePageHtml(prose, summary) {
 }
 
 /** Rewrite a previously written narrative page in place, or append one if it is gone. */
-async function upsertNarrativePage(title, html, pageUuid) {
+async function upsertNarrativePage(title: string, html: string, pageUuid: string | null | undefined): Promise<string | null> {
   if (pageUuid) {
     const page = await fromUuid(pageUuid).catch(() => null);
-    if (page) {
-      await page.update({ name: title, "text.content": html });
+    if (page instanceof JournalEntryPage) {
+      await page.update({ name: title, text: { content: html } });
       return page.uuid;
     }
   }
   return appendChronicleJournalPage(title, html);
 }
 
-function narrativeTitle(record) {
+function narrativeTitle(record: Partial<HistoryRecord> | null | undefined): string {
   const when = record?.timestamp ? new Date(record.timestamp).toLocaleString() : "";
   return `${record?.sceneName || game.i18n.localize("EC.recap.encounter")}${when ? ` — ${when}` : ""}`;
 }
 
 /** Generate a narrative for a just-closed encounter, write it to the journal, and store it on the
  *  history record. Fire-and-forget; never throws into the caller. GM-only. */
-export async function narrateEncounter(enc, recordId) {
+export async function narrateEncounter(enc: Encounter, recordId: string): Promise<void> {
   if (!settings.aiNarrative || !game.users?.activeGM?.isSelf) return;
   if (!(enc?.events?.length)) return;
   try {
     const prose = await generateNarrative(enc);
-    if (!prose) return;
-    const record = { id: recordId, sceneName: game.scenes?.get(enc.sceneId)?.name, timestamp: Date.now() };
+    if (!prose) { announceNarrative(recordId, "failed"); return; }
+    const record = { id: recordId, sceneName: enc.sceneId ? game.scenes?.get(enc.sceneId)?.name : undefined, timestamp: Date.now() };
     const pageUuid = await upsertNarrativePage(narrativeTitle(record), narrativePageHtml(prose, enc.summary), null);
     await updateEntry(recordId, { narrative: prose, narrativePageUuid: pageUuid });
+    announceNarrative(recordId, "ready");
     ui.notifications?.info(game.i18n.localize("EC.ai.done"));
   } catch (err) {
     console.error(`${MODULE_ID} | AI narrative failed`, err);
+    announceNarrative(recordId, "failed");
     ui.notifications?.warn(game.i18n.localize("EC.ai.failed"));
   }
 }
@@ -398,13 +422,13 @@ export async function narrateEncounter(enc, recordId) {
 const MAX_LOCATION_CHARS = 600;
 
 /** Where the fight happened: the scene name, and the start of the scene's linked journal text. */
-function locationLines(sceneId, sceneName) {
-  const lines = [];
+function locationLines(sceneId: string | null | undefined, sceneName?: string): string[] {
+  const lines: string[] = [];
   const scene = sceneId ? game.scenes?.get(sceneId) : null;
   const name = scene?.name ?? sceneName;
   if (name) lines.push(`The fight took place in ${name}.`);
   const journal = scene?.journal;
-  const page = journal?.pages?.find(p => p.type === "text" && p.text?.content) ?? null;
+  const page = journal?.pages?.find(p => p.type === "text" && !!p.text?.content) ?? null;
   const text = page?.text?.content?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   if (text) lines.push(`About the location: ${text.slice(0, MAX_LOCATION_CHARS)}${text.length > MAX_LOCATION_CHARS ? "…" : ""}`);
   return lines;
@@ -412,7 +436,7 @@ function locationLines(sceneId, sceneName) {
 
 /** The brief for a stored encounter: location, an optional GM note, then the captured brief (or one
  *  rebuilt from the summary for older records). */
-export function narrativeBrief(entry, note) {
+export function narrativeBrief(entry: HistoryRecord | null | undefined, note: string | undefined): string {
   const parts = [...locationLines(entry?.sceneId, entry?.sceneName)];
   if (note?.trim()) parts.push(`Note from the GM, to weave in where it fits: ${note.trim()}`);
   parts.push(entry?.brief || buildBriefFromSummary(entry));
@@ -425,7 +449,7 @@ export function narrativeBrief(entry, note) {
  * toggle — that governs automatic generation on combat end; this is an explicit request.
  * Throws so the caller can surface the failure. GM-only.
  */
-export async function regenerateNarrative(recordId, { tone, note } = {}) {
+export async function regenerateNarrative(recordId: string, { tone, note }: { tone?: string, note?: string } = {}): Promise<string | null> {
   if (!game.user?.isGM) return null;
   const entry = await getEntry(recordId);
   if (!entry) throw new Error(`No stored encounter ${recordId}`);
@@ -436,5 +460,6 @@ export async function regenerateNarrative(recordId, { tone, note } = {}) {
 
   const pageUuid = await upsertNarrativePage(narrativeTitle(entry), narrativePageHtml(prose, entry.summary), entry.narrativePageUuid);
   await updateEntry(recordId, { narrative: prose, narrativePageUuid: pageUuid });
+  announceNarrative(recordId, "ready");
   return prose;
 }

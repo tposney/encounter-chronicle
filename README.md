@@ -1,13 +1,13 @@
 # Encounter Chronicle
 
-Observes the midi-qol / dnd5e automation event stream and posts a **combat recap** with awards
+Observes what midi-qol reports (its cues and world facts) and posts a **combat recap** with awards
 (MVP, biggest hit, killing blows, luck) when combat ends. Observe-only — it never intercepts or
 alters a roll.
 
-- **System:** dnd5e 5.2+ (verified on 5.3 and 6.0)
-- **Required:** socketlib
-- **Recommended:** midi-qol (rich per-roll data via the `midi-qol.RollComplete` hook)
-- **Foundry:** v13–v14
+- **System:** dnd5e 6.1+
+- **Required:** socketlib, midi-qol 14.20+ (midi-next: cues and world facts). Branch `master` is the version for
+  midi-qol 14.x, which reads midi's workflow at `midi-qol.RollComplete`.
+- **Foundry:** v14
 
 ## Status — Phase 5 (Saves, Conditions & More Awards)
 
@@ -16,9 +16,10 @@ lifetime career stats, a live ticker, and a broad award set including saves and 
 (see `EncounterChronicle-design-2026-06-18.md` for the full design and roadmap).
 
 What works:
-- Captures one rich event per resolved midi workflow (`midi-qol.RollComplete`); kills attributed to
-  the workflow's actor from `damageList`, with overkill capped to HP actually removed.
-- Captures genuine out-of-band damage/healing (`dnd5e.applyDamage`), skipping midi's own workflow damage.
+- Records each use from midi's `use.end` cue (`midi-qol.cue` / `midi-qol.cueReceived`): its per-target outcomes
+  give damage applied by type, saves (ability, DC, die), drops to 0 (kills) and returns from 0, and the attack's die.
+- Damage no use applied, death saves, concentration saves and concentration ending come from midi's world facts
+  (`MidiQOL.facts.register`, handled on the active GM); conditions and the combat itself from Foundry's hooks.
 - One encounter per started combat, aggregated by the active GM only.
 - Recap card at `deleteCombat`: MVP, biggest hit, luckiest/unluckiest, killing blows, party-vs-foe damage.
 - **History** (world compendium "Encounter Chronicle History", created on first use): the last N encounters,
@@ -57,26 +58,36 @@ What works:
 
 ## Build
 
-Buildless ESM — Foundry loads `scripts/*.mjs` directly; no toolchain required.
+TypeScript bundled by esbuild. `npm install`, then `npm run build` (type check, then bundle) writes `dist/`:
+`encounter-chronicle.js` plus module.json, lang, styles and templates. `dist/` is what Foundry loads as the module folder.
+`npm run typecheck` checks types only.
 
-Tests: `node --test tests/*.test.mjs` runs the award-engine unit tests (no Foundry needed). The design doc
-describes the eventual TypeScript + esbuild migration once the module grows (persistence, apps).
+Tests: `npm test` compiles the Foundry-free modules (summarize, capture) to `tests/build/` and runs
+`node --test tests/*.test.mjs` (no Foundry needed).
 
 ## Layout
 
 ```
-scripts/chronicle.mjs        entry: hook wiring + event routing + API
-scripts/capture.mjs          event builders (workflow / kills / applyDamage)
-scripts/aggregator.mjs        GM-side encounter state, dedup, recap, history persist, journal
-scripts/summarize.mjs         pure award engine (events -> summary)
-scripts/history.mjs           history ring buffer (world-setting CRUD)
-scripts/journal.mjs           campaign chronicle journal (shared page append)
-scripts/ticker.mjs            live-ticker state and broadcast
-scripts/career.mjs            per-actor lifetime stats (actor-flag CRUD)
-scripts/ai.mjs                AI narrative (provider dispatch + journal write)
-scripts/ChronicleBrowser.mjs  ApplicationV2 history browser
-scripts/CareerSheet.mjs       ApplicationV2 career leaderboard
-scripts/settings.mjs          settings
-templates/recap-card.hbs templates/chronicle-browser.hbs templates/career-sheet.hbs
-styles/ lang/
+src/chronicle.ts         entry: hook wiring + event routing + API
+src/combatRecord.ts      midi's combatRecord provider (the hub's "since my last turn", creature knowledge)
+src/capture.ts           event builders (midi cues and facts, conditions, end state, difficulty)
+src/aggregator.ts        GM-side encounter state, dedup, recap, history persist, journal
+src/summarize.ts         pure award engine (events -> summary)
+src/history.ts           history compendium (one journal entry per encounter)
+src/journal.ts           campaign chronicle journal (shared page append)
+src/ticker.ts            live-ticker state and broadcast
+src/career.ts            per-actor lifetime stats (actor-flag CRUD)
+src/ai.ts                AI narrative (provider dispatch + journal write)
+src/sessionRecap.ts      "Previously on…" session recap
+src/export.ts            Markdown / CSV export
+src/awards.ts            award settings (and their settings menu)
+src/ChronicleBrowser.ts  ApplicationV2 history browser
+src/CareerSheet.ts       ApplicationV2 career leaderboard
+src/LiveTicker.ts        ApplicationV2 live ticker
+src/settings.ts          settings
+src/model.ts             the module's data types (events, encounters, records, careers)
+src/types.d.ts           types for dnd5e, midi-qol's cues and facts, socketlib, settings, flags and hooks
+src/util.ts              reading untyped data
+module/                  module.json, templates/, styles/, lang/ (copied to dist/)
+tools/                   build scripts
 ```

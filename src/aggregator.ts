@@ -2,33 +2,42 @@
 // events, renders the recap, and persists each closed encounter to the history ring buffer.
 // Only the active GM aggregates; every other client forwards its events to that GM.
 
-import { MODULE_ID, settings } from "./settings.mjs";
-import { summarize, attributeConcentration } from "./summarize.mjs";
-import { pushEncounter, getEntry, setPageRenderer } from "./history.mjs";
-import { recordCareer } from "./career.mjs";
-import { setTick, broadcastTick } from "./ticker.mjs";
-import { narrateEncounter, buildBrief, buildTimeline, aiConfigured, proseToHtml } from "./ai.mjs";
-import { captureEndState, computeDifficulty } from "./capture.mjs";
-import { appendChronicleJournalPage } from "./journal.mjs";
-import { applyAwardConfig, awardLabels } from "./awards.mjs";
+import { MODULE_ID, settings } from "./settings.js";
+import { summarize, attributeConcentration, type Summary } from "./summarize.js";
+import { pushEncounter, getEntry, setPageRenderer } from "./history.js";
+import { recordCareer } from "./career.js";
+import { setTick, broadcastTick } from "./ticker.js";
+import { narrateEncounter, buildBrief, buildTimeline, aiConfigured, proseToHtml } from "./ai.js";
+import { captureEndState, computeDifficulty } from "./capture.js";
+import { appendChronicleJournalPage } from "./journal.js";
+import { applyAwardConfig, awardLabels } from "./awards.js";
+import { field } from "./util.js";
+import { announceReport } from "./report.js";
+import type { ChronicleEvent, Encounter, HistoryRecord, PlayerTick, TickSummary, TimelineRound } from "./model.js";
+
+/** The combat (or, recovered after it was deleted, just its id) an encounter closes on */
+type ClosingCombat = Combat.Implementation | { id: string, combatants?: undefined, round?: undefined, scene?: undefined };
+type RecapTarget = "none" | "gm" | "players";
+/** Foes whose names players don't see, and what they see instead */
+type HiddenNames = { label: string, foes: Set<string> };
 
 /** The one client that aggregates: the active GM. Other GMs forward events like players do. */
-export function isActiveGM() { return !!game.users?.activeGM?.isSelf; }
+export function isActiveGM(): boolean { return !!game.users?.activeGM?.isSelf; }
 
 /** combatId -> { enc, seen: Set<eventId> } */
-const encounters = new Map();
+const encounters = new Map<string, { enc: Encounter, seen: Set<string> }>();
 
 // --- Live ticker -------------------------------------------------------------------------------
 const TICK_DELAY = 500;
-let tickTimer = null;
+let tickTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Push a running summary of the viewed combat's encounter to the tickers, at most every 500 ms. */
-function notifyTick() {
+function notifyTick(): void {
   if (tickTimer) return;
   tickTimer = setTimeout(() => {
     tickTimer = null;
-    const entry = encounters.get(game.combat?.id);
-    const summary = entry ? { ...summarize(entry.enc, settings.mvpWeights), round: entry.enc.rounds } : null;
+    const entry = game.combat?.id ? encounters.get(game.combat.id) : undefined;
+    const summary: TickSummary | null = entry ? { ...summarize(entry.enc, settings.mvpWeights), round: entry.enc.rounds } : null;
     setTick(summary);
     if (settings.liveTicker !== "off") broadcastTick(summary, playerTick(summary));
   }, TICK_DELAY);
@@ -36,7 +45,7 @@ function notifyTick() {
 
 /** What players see: only the party's rows, and the biggest hit only when a party member struck it,
  *  so the ticker doesn't reveal the names of foes the GM keeps hidden. */
-function playerTick(summary) {
+function playerTick(summary: TickSummary | null): PlayerTick | null {
   if (!summary) return null;
   const big = summary.biggestHit?.sourceDisposition === 1 ? summary.biggestHit : null;
   return {
@@ -53,9 +62,9 @@ function playerTick(summary) {
 // only ever read back by the GM who wrote it.
 const lsKey = () => `${MODULE_ID}.snapshot.${game.world?.id}`;
 const PERSIST_DELAY = 2000;
-let persistTimer = null;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
-function writeSnapshot() {
+function writeSnapshot(): void {
   try {
     const data = Object.fromEntries([...encounters].map(([id, { enc }]) => [id, enc]));
     if (Object.keys(data).length) localStorage.setItem(lsKey(), JSON.stringify(data));
@@ -63,19 +72,19 @@ function writeSnapshot() {
   } catch (e) { /* storage full or unavailable: recovery is best-effort */ }
 }
 
-function schedulePersist() {
+function schedulePersist(): void {
   if (!isActiveGM() || persistTimer) return;
   persistTimer = setTimeout(() => { persistTimer = null; writeSnapshot(); }, PERSIST_DELAY);
 }
 
 /** Synchronous flush for `pagehide`. */
-export function flushActiveToLocalStorage() {
+export function flushActiveToLocalStorage(): void {
   if (!isActiveGM()) return;
   writeSnapshot();
 }
 
-function readSnapshot() {
-  let data = null;
+function readSnapshot(): Record<string, Encounter | null> {
+  let data: Record<string, Encounter | null> | null = null;
   try { const raw = localStorage.getItem(lsKey()); if (raw) data = JSON.parse(raw); } catch (e) {}
   // Snapshots written by 0.8.x went to a world setting; read one back once, then clear it.
   const legacy = game.settings.get(MODULE_ID, "activeSnapshot");
@@ -87,14 +96,14 @@ function readSnapshot() {
   return data ?? {};
 }
 
-function track(enc) {
-  const seen = new Set((enc.events ?? []).map(e => e.id).filter(Boolean));
+function track(enc: Encounter): void {
+  const seen = new Set((enc.events ?? []).map(e => e.id).filter((id): id is string => !!id));
   encounters.set(enc.combatId, { enc, seen });
 }
 
 /** Active GM on ready: resume encounters whose combat is still running, finalize those whose combat
  *  ended while no GM was connected, and open encounters for started combats with none. */
-export async function recoverOrOpen() {
+export async function recoverOrOpen(): Promise<void> {
   if (!isActiveGM()) return;
   for (const enc of Object.values(readSnapshot())) {
     if (!enc?.combatId || !enc.events?.length || encounters.has(enc.combatId)) continue;
@@ -108,7 +117,7 @@ export async function recoverOrOpen() {
   notifyTick();
 }
 
-export function openEncounter(combat) {
+export function openEncounter(combat: Combat.Implementation): void {
   if (!combat?.id || encounters.has(combat.id)) return;
   track({
     id: foundry.utils.randomID(),
@@ -124,8 +133,8 @@ export function openEncounter(combat) {
   notifyTick();
 }
 
-export function markRound(combat) {
-  const entry = encounters.get(combat?.id);
+export function markRound(combat: Combat.Implementation): void {
+  const entry = combat?.id ? encounters.get(combat.id) : undefined;
   if (entry && typeof combat.round === "number") entry.enc.rounds = Math.max(entry.enc.rounds, combat.round);
   notifyTick();
   schedulePersist();
@@ -133,7 +142,7 @@ export function markRound(combat) {
 
 /** Append an event to its combat's encounter (idempotent by event.id). Events for a combat that
  *  isn't tracked yet (combatStart missed by a reload) open it, if that combat has started. */
-export function recordEvent(event) {
+export function recordEvent(event: ChronicleEvent): void {
   if (!isActiveGM() || !event?.id || !event.combatId) return;
   let entry = encounters.get(event.combatId);
   if (!entry) {
@@ -142,6 +151,7 @@ export function recordEvent(event) {
     openEncounter(combat);
     entry = encounters.get(event.combatId);
   }
+  if (!entry) return;
   if (entry.seen.has(event.id)) return;
   entry.seen.add(event.id);
   event.recvAt ??= Date.now();
@@ -150,25 +160,10 @@ export function recordEvent(event) {
   schedulePersist();
 }
 
-const EVENT_KINDS = new Set(["attack", "spell", "damage", "heal", "kill", "revive", "save", "condition", "deathSave", "concentrationEnded", "concentrationSave"]);
-const MAX_EVENT_CHARS = 20000;
-
-/** Socket entry point: an event forwarded by another client. Checks the shape before recording,
- *  since the payload comes from any connected user. */
-export function recordRemoteEvent(event) {
-  if (!event || typeof event !== "object" || Array.isArray(event)) return;
-  if (typeof event.id !== "string" || typeof event.combatId !== "string" || !EVENT_KINDS.has(event.kind)) return;
-  if (event.targets != null && !Array.isArray(event.targets)) return;
-  if (event.damageByTarget != null && !Array.isArray(event.damageByTarget)) return;
-  if (event.totalDamage != null && !Number.isFinite(event.totalDamage)) return;
-  try { if (JSON.stringify(event).length > MAX_EVENT_CHARS) return; } catch (e) { return; }
-  recordEvent(event);
-}
-
-export async function closeEncounter(combat) {
-  const entry = encounters.get(combat?.id);
+export async function closeEncounter(combat: ClosingCombat): Promise<void> {
+  const entry = combat?.id ? encounters.get(combat.id) : undefined;
   if (!entry) return;
-  encounters.delete(combat.id);
+  encounters.delete(combat.id!);
   if (game.combat?.id === combat.id || !game.combat) setTick(null);
   const enc = entry.enc;
   if (!enc.events.length) { writeSnapshot(); return; }
@@ -184,12 +179,12 @@ export async function closeEncounter(combat) {
   enc.summary = summarize(enc, settings.mvpWeights);
 
   const sceneId = enc.sceneId ?? combat?.scene?.id;
-  const record = {
+  const record: HistoryRecord = {
     id: enc.id,
     timestamp: Date.now(),
     worldTime: enc.endWorldTime,
     sceneId,
-    sceneName: game.scenes?.get(sceneId)?.name,
+    sceneName: sceneId ? game.scenes?.get(sceneId)?.name : undefined,
     combatId: enc.combatId,
     summary: enc.summary,
     brief: buildBrief(enc),   // keep the factual brief so the narrative can be regenerated later
@@ -208,20 +203,21 @@ export async function closeEncounter(combat) {
     await appendChronicleJournalPage(recordTitle(record), html).catch(err => console.error(`${MODULE_ID} | journal write failed`, err));
   }
   await postRecap(enc.summary, settings.postRecapTo, { recordId: record.id, timeline: record.timeline });
+  announceReport(record.id, settings.aiNarrative && aiConfigured());
 
   // AI narrative (opt-in, GM-only, billable) — fire-and-forget so it never blocks the recap.
   narrateEncounter(enc, record.id).catch(err => console.error(`${MODULE_ID} | narrate failed`, err));
 }
 
 /** Journal page title for a stored encounter: scene and local date/time. */
-export function recordTitle(record) {
+export function recordTitle(record: HistoryRecord | null | undefined): string {
   const when = record?.timestamp ? new Date(record.timestamp).toLocaleString() : "";
   return `${record?.sceneName || game.i18n.localize("EC.recap.encounter")}${when ? ` — ${when}` : ""}`;
 }
 
 /** Render the recap card: award settings applied, and for a card players will see, foes' names
  *  hidden when midi-qol's "Hide NPC names" is set. */
-export async function renderRecap(summary, { forPlayers = false, expanded = false, timeline = null } = {}) {
+export async function renderRecap(summary: Summary | undefined, { forPlayers = false, expanded = false, timeline = null }: { forPlayers?: boolean, expanded?: boolean, timeline?: TimelineRound[] | null } = {}): Promise<string> {
   let shown = applyAwardConfig(summary);
   let rounds = timeline ?? [];
   if (forPlayers) {
@@ -236,7 +232,7 @@ export async function renderRecap(summary, { forPlayers = false, expanded = fals
 /** The readable page of an encounter's history compendium entry: the full recap, then the narrative
  *  or, without one, the timeline. Players can open the compendium, so foe names are hidden when
  *  midi-qol hides them. */
-export async function recordPageHtml(record) {
+export async function recordPageHtml(record: HistoryRecord): Promise<string> {
   const card = await renderRecap(record.summary, { forPlayers: true, expanded: true, timeline: record.narrative ? null : record.timeline });
   if (!record.narrative) return card;
   return `${card}<h3>${foundry.utils.escapeHTML(game.i18n.localize("EC.recap.narrative"))}</h3>${proseToHtml(hideNamesInText(record.narrative, hiddenFoes(record.summary)))}`;
@@ -244,7 +240,7 @@ export async function recordPageHtml(record) {
 setPageRenderer(recordPageHtml);
 
 /** midi-qol's "Hide NPC names" label, if it is active and set. */
-function hiddenNameLabel() {
+function hiddenNameLabel(): string | null {
   if (!game.modules.get("midi-qol")?.active) return null;
   const label = globalThis.MidiQOL?.configSettings?.()?.hideNPCNames;
   return typeof label === "string" && label.trim() ? label.trim() : null;
@@ -252,7 +248,7 @@ function hiddenNameLabel() {
 
 /** A name as a player may see it: midi's label in place of anything but a player character's
  *  name, for records that keep names only (career rivals). */
-export function nameForViewer(name) {
+export function nameForViewer<N extends string | null | undefined>(name: N): N | string {
   if (!name || game.user?.isGM) return name;
   const label = hiddenNameLabel();
   if (!label) return name;
@@ -261,51 +257,54 @@ export function nameForViewer(name) {
 
 /** Names to hide from players in a summary: foes (hostile, not player-owned), when midi-qol's
  *  "Hide NPC names" is set. Null when nothing is hidden. */
-export function hiddenFoes(summary) {
+export function hiddenFoes(summary: Summary | undefined): HiddenNames | null {
   const label = hiddenNameLabel();
   if (!label || !summary) return null;
-  const foes = new Set();
+  const foes = new Set<string>();
   for (const a of summary.perActor ?? []) {
     if (a.disposition !== -1 || !a.name) continue;
-    const actor = a.uuid ? fromUuidSync(a.uuid) : null;
-    if (!actor?.hasPlayerOwner) foes.add(a.name);
+    const actor: unknown = a.uuid ? fromUuidSync(a.uuid) : null;
+    if (!field(actor, "hasPlayerOwner")) foes.add(a.name);
   }
   return foes.size ? { label, foes } : null;
 }
 
 /** Replace hidden foes' names inside free text (timeline lines), longest name first. */
-export function hideNamesInText(text, hidden) {
+export function hideNamesInText(text: string, hidden: HiddenNames | null): string {
   if (!hidden || typeof text !== "string") return text;
   const names = [...hidden.foes].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return text.replace(new RegExp(`(?<!\\w)(?:${names.join("|")})(?!\\w)`, "g"), hidden.label);
 }
 
 /** Replace the names of foes (hostile, not player-owned) throughout a summary with midi's label. */
-export function hideFoeNames(summary) {
+export function hideFoeNames(summary: Summary): Summary;
+export function hideFoeNames(summary: Summary | undefined): Summary | undefined;
+export function hideFoeNames(summary: Summary | undefined): Summary | undefined {
   const hidden = hiddenFoes(summary);
   if (!hidden) return summary;
   const { label, foes } = hidden;
-  const walk = (v) => {
+  const walk = (v: unknown): unknown => {
     if (typeof v === "string") return foes.has(v) ? label : v;
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [foes.has(k) ? label : k, walk(x)]));
     return v;
   };
-  return walk(summary);
+  // The same shape with names replaced
+  return walk(summary) as Summary;
 }
 
 /** Post a recap card to chat. `to` follows the postRecapTo setting; "none" suppresses. */
-export async function postRecap(summary, to, { recordId, timeline } = {}) {
+export async function postRecap(summary: Summary | undefined, to: RecapTarget, { recordId, timeline }: { recordId?: string, timeline?: TimelineRound[] } = {}): Promise<void> {
   if (to === "none") return;
   const html = await renderRecap(summary, { forPlayers: to === "players", timeline });
-  const messageData = { content: html, flags: { [MODULE_ID]: { recap: true, recordId } } };
+  const messageData: ChatMessage.CreateData = { content: html, flags: { [MODULE_ID]: { recap: true, recordId } } };
   if (to === "gm") messageData.whisper = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
   await ChatMessage.create(messageData);
 }
 
 /** Re-render and re-post a stored encounter (the browser, and a whispered card's "Show to players").
  *  Always shows it to at least the GM. */
-export async function repostFromHistory(id, to) {
+export async function repostFromHistory(id: string, to?: RecapTarget): Promise<void> {
   const entry = await getEntry(id);
   if (!entry) return;
   await postRecap(entry.summary, to ?? (settings.postRecapTo === "none" ? "gm" : settings.postRecapTo), { recordId: id, timeline: entry.timeline });

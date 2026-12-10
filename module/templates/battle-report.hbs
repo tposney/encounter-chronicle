@@ -1,0 +1,104 @@
+<div class="ec-report">
+  {{#if missing}}
+  <p class="ec-empty">{{localize "EC.report.missing"}}</p>
+  {{else}}
+  <div class="ec-report-body">
+    <header class="ec-report-banner ec-outcome-{{outcome}}">
+      <div class="ec-banner-glow"></div>
+      <span class="ec-banner-kicker">{{sceneName}}{{#if when}} · {{when}}{{/if}}</span>
+      <h1 class="ec-banner-title">{{outcomeLabel}}</h1>
+      <div class="ec-banner-meta">
+        {{#if difficulty}}<span class="ec-chip ec-difficulty-{{difficulty.rating}}"><i class="fas fa-gauge-high"></i> {{difficulty.label}} · {{difficulty.xp}} XP</span>{{/if}}
+        {{#each fallen}}<span class="ec-chip ec-chip-fallen"><i class="fas fa-cross"></i> {{this}}</span>{{/each}}
+        {{#each knockdowns}}<span class="ec-chip ec-chip-down"><i class="fas fa-person-falling"></i> {{this}}</span>{{/each}}
+      </div>
+    </header>
+
+    <section class="ec-report-stats">
+      {{#each stats}}
+      <div class="ec-stat"><i class="fas {{this.icon}}"></i><span class="ec-stat-value">{{this.value}}</span><span class="ec-stat-label">{{localize this.label}}</span></div>
+      {{/each}}
+    </section>
+
+    {{#if mvp}}
+    <section class="ec-mvp-card" style="--ec-colour: {{mvp.colour}}">
+      <div class="ec-mvp-portrait">
+        {{#if mvp.img}}<img src="{{mvp.img}}" alt="">{{else}}<span class="ec-initial">{{mvp.initial}}</span>{{/if}}
+        <span class="ec-mvp-crown"><i class="fas fa-crown"></i></span>
+      </div>
+      <div class="ec-mvp-text">
+        <span class="ec-mvp-label"><i class="fas fa-trophy"></i> {{mvp.label}}</span>
+        <span class="ec-mvp-name">{{mvp.name}}</span>
+        <div class="ec-mvp-figures">
+          <span><b>{{mvp.damage}}</b> {{localize "EC.recap.dmg"}}</span>
+          <span><b>{{mvp.kills}}</b> {{mvp.killUnit}}</span>
+          {{#if mvp.maxHit}}<span><b>{{mvp.maxHit}}</b> {{localize "EC.report.bestHit"}}</span>{{/if}}
+          {{#if mvp.crits}}<span><b>{{mvp.crits}}</b> {{localize "EC.career.crits"}}</span>{{/if}}
+        </div>
+      </div>
+    </section>
+    {{/if}}
+
+    {{#if awards.length}}
+    <section class="ec-awards-grid">
+      {{#each awards}}
+      <article class="ec-award-card ec-award-{{this.key}}" style="--ec-colour: {{this.colour}}; animation-delay: {{this.delay}}ms">
+        <span class="ec-award-icon"><i class="fas {{this.icon}}"></i></span>
+        <span class="ec-award-title">{{this.label}}</span>
+        <span class="ec-award-who">
+          {{#if this.img}}<img src="{{this.img}}" alt="">{{else}}<span class="ec-initial small">{{this.initial}}</span>{{/if}}
+          <span class="ec-award-name">{{this.name}}</span>
+        </span>
+        {{#if this.detail}}<span class="ec-award-line">{{this.detail}}</span>{{/if}}
+      </article>
+      {{/each}}
+    </section>
+    {{/if}}
+
+    {{#if chart.length}}
+    <section class="ec-panel">
+      <h3><i class="fas fa-chart-bar"></i> {{localize "EC.recap.damageChart"}}</h3>
+      <ol class="ec-chart">
+        {{#each chart}}
+        <li style="--ec-colour: {{this.colour}}">
+          <span class="ec-chart-name">{{#if this.img}}<img src="{{this.img}}" alt="">{{else}}<span class="ec-initial small">{{this.initial}}</span>{{/if}}<span>{{this.name}}</span></span>
+          <span class="ec-chart-track"><span class="ec-chart-fill" style="width: {{this.pct}}%"></span></span>
+          <span class="ec-chart-value">{{this.damage}}</span>
+        </li>
+        {{/each}}
+      </ol>
+    </section>
+    {{/if}}
+
+    {{#if narrative}}
+    <section class="ec-panel ec-chronicle">
+      <h3><i class="fas fa-feather-pointed"></i> {{localize "EC.recap.narrative"}}</h3>
+      <div class="ec-chronicle-text">{{{narrative}}}</div>
+      {{#if canNarrate}}<button type="button" class="ec-ghost" data-action="narrate"><i class="fas fa-rotate"></i> {{localize "EC.browser.regenerate"}}</button>{{/if}}
+    </section>
+    {{else if writing}}
+    <section class="ec-panel ec-chronicle ec-writing">
+      <h3><i class="fas fa-feather-pointed"></i> {{localize "EC.recap.narrative"}}</h3>
+      <p><i class="fas fa-feather-pointed ec-quill"></i> {{localize "EC.report.writing"}}</p>
+      <div class="ec-shimmer"><span></span><span></span><span></span></div>
+    </section>
+    {{else if canNarrate}}
+    <section class="ec-panel ec-chronicle ec-chronicle-empty">
+      <p>{{localize "EC.report.noNarrative"}}</p>
+      <button type="button" data-action="narrate"><i class="fas fa-feather-pointed"></i> {{localize "EC.browser.narrate"}}</button>
+    </section>
+    {{/if}}
+
+    {{#if timeline.length}}
+    <details class="ec-panel ec-timeline">
+      <summary><i class="fas fa-list-ol"></i> {{localize "EC.browser.timeline"}}</summary>
+      {{> "modules/encounter-chronicle/templates/timeline.hbs" rounds=timeline}}
+    </details>
+    {{/if}}
+  </div>
+  <footer class="ec-report-footer">
+    {{#if isGM}}<button type="button" class="ec-ghost" data-action="browser"><i class="fas fa-scroll"></i> {{localize "EC.browser.title"}}</button>{{/if}}
+    <button type="button" data-action="dismiss"><i class="fas fa-check"></i> {{localize "EC.report.close"}}</button>
+  </footer>
+  {{/if}}
+</div>

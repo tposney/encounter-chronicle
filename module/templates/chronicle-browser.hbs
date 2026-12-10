@@ -10,6 +10,7 @@
         <span class="ec-entry-meta">R{{this.summary.rounds}} · {{this.killCount}} {{ecPlural this.killCount "EC.unit.kill"}}</span>
         {{#if this.summary.mvp}}<span class="ec-entry-mvp"><i class="fas fa-trophy"></i> {{this.summary.mvp.name}}</span>{{/if}}
         <span class="ec-entry-actions">
+          <a data-action="report" data-entry-id="{{this.id}}" data-tooltip="{{localize 'EC.report.open'}}"><i class="fas fa-flag-checkered"></i></a>
           {{#if @root.canNarrate}}
           <a data-action="narrate" data-entry-id="{{this.id}}" data-tooltip="{{#if this.narrative}}{{localize 'EC.browser.regenerate'}}{{else}}{{localize 'EC.browser.narrate'}}{{/if}}"><i class="fas fa-feather"></i></a>
           {{/if}}

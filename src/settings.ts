@@ -1,6 +1,8 @@
+import type { MvpWeights } from "./model.js";
+
 export const MODULE_ID = "encounter-chronicle";
 
-export function registerSettings() {
+export function registerSettings(): void {
   game.settings.register(MODULE_ID, "enabled", {
     name: "EC.settings.enabled.name",
     hint: "EC.settings.enabled.hint",
@@ -70,6 +72,13 @@ export function registerSettings() {
     choices: { off: "EC.settings.liveTicker.off", gm: "EC.settings.liveTicker.gm", everyone: "EC.settings.liveTicker.everyone" }
   });
 
+  game.settings.register(MODULE_ID, "battleReport", {
+    name: "EC.settings.battleReport.name",
+    hint: "EC.settings.battleReport.hint",
+    scope: "world", config: true, type: String, default: "everyone",
+    choices: { off: "EC.settings.battleReport.off", gm: "EC.settings.battleReport.gm", everyone: "EC.settings.battleReport.everyone" }
+  });
+
   // --- AI narrative (optional; billable; sends encounter data to the configured provider) ---
   game.settings.register(MODULE_ID, "aiNarrative", {
     name: "EC.settings.aiNarrative.name", hint: "EC.settings.aiNarrative.hint",
@@ -91,6 +100,10 @@ export function registerSettings() {
   game.settings.register(MODULE_ID, "aiFallbackModel", {
     name: "EC.settings.aiFallbackModel.name", hint: "EC.settings.aiFallbackModel.hint",
     scope: "world", config: true, type: String, default: ""
+  });
+  game.settings.register(MODULE_ID, "aiReasoningOff", {
+    name: "EC.settings.aiReasoningOff.name", hint: "EC.settings.aiReasoningOff.hint",
+    scope: "world", config: true, type: Boolean, default: true
   });
   // API key is per-user (client scope) so it is never synced to players.
   game.settings.register(MODULE_ID, "aiApiKey", {
@@ -139,15 +152,17 @@ export const settings = {
   get writeToJournal() { return game.settings.get(MODULE_ID, "writeToJournal"); },
   get journalName() { return game.settings.get(MODULE_ID, "journalName"); },
   get liveTicker() { return game.settings.get(MODULE_ID, "liveTicker"); },
+  get battleReport() { return game.settings.get(MODULE_ID, "battleReport"); },
   get aiNarrative() { return game.settings.get(MODULE_ID, "aiNarrative"); },
   get aiProvider() { return game.settings.get(MODULE_ID, "aiProvider"); },
   get aiModel() { return game.settings.get(MODULE_ID, "aiModel"); },
   get aiFallbackModel() { return game.settings.get(MODULE_ID, "aiFallbackModel"); },
   get aiEndpoint() { return game.settings.get(MODULE_ID, "aiEndpoint"); },
   get aiApiKey() { return game.settings.get(MODULE_ID, "aiApiKey"); },
+  get aiReasoningOff() { return game.settings.get(MODULE_ID, "aiReasoningOff"); },
   get aiTone() { return game.settings.get(MODULE_ID, "aiTone"); },
   get aiLength() { return game.settings.get(MODULE_ID, "aiLength"); },
-  get mvpWeights() {
+  get mvpWeights(): MvpWeights {
     return {
       damage: game.settings.get(MODULE_ID, "scoreWeightDamage"),
       kill: game.settings.get(MODULE_ID, "scoreWeightKill"),

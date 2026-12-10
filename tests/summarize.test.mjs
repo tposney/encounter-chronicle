@@ -1,7 +1,7 @@
 // Unit tests for the pure award engine. Run with: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { summarize } from "../scripts/summarize.mjs";
+import { summarize } from "./build/summarize.mjs";
 
 const PC = { uuid: "Actor.pc", name: "Aria", disposition: 1 };
 const GOB = "Actor.gob";

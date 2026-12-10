@@ -1,6 +1,12 @@
 # Changelog
 
 ## [Unreleased]
+* midi-next's combat record provider (the hub's "since my last turn" and knowledge card), ported from midi's own recorder; adopts the creature knowledge midi kept.
+* For midi-next (midi-qol 14.20+, Foundry 14, dnd5e 6.1): uses come from midi's cues, damage outside a use, death and concentration saves and concentration ending from its world facts. No events are forwarded from players' clients any more: everything is recorded on the active GM. Saves record their natural die; damage by type is what was applied.
+* TypeScript source (src/) bundled into dist/, which is the module folder Foundry loads.
+* Battle report: a window opened for everyone (setting *Battle report*: off / GM / everyone) when combat ends: the outcome, the MVP, the awards as cards, the damage chart in player colours, the AI chronicle as it is written, the timeline. Opened again from a recap card or the history browser.
+* New look for the recap card, history browser, career sheet and live ticker, in light and dark themes.
+* New setting *Turn off model reasoning (OpenRouter)* (on by default): a custom endpoint at openrouter.ai is asked to answer without reasoning first, which is billed as output and could cut the narrative short.
 * Recap card: the round-by-round timeline under Details (collapsed in chat, open in the journal).
 * Journal recap: includes the timeline when no AI narrative will be generated.
 * History compendium entries have a readable page: the full recap, then the narrative or, without one, the timeline. Foe names hidden when midi-qol hides them, since players can open the compendium.

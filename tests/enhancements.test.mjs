@@ -1,7 +1,7 @@
 // Unit tests for the summary fields and difficulty rating added with the enhancements.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { summarize } from "../scripts/summarize.mjs";
+import { summarize } from "./build/summarize.mjs";
 
 const PC = { sourceUuid: "Actor.pc", sourceName: "Aria", sourceDisposition: 1 };
 const FOE = { sourceUuid: "Actor.orc", sourceName: "Orc", sourceDisposition: -1 };
@@ -59,7 +59,7 @@ test("difficulty compares foe XP with the party's budget", async () => {
   globalThis.Actor = Actor;
   globalThis.CONFIG = { DND5E: { ENCOUNTER_DIFFICULTY: { 3: [150, 225, 400] } } };
   globalThis.fromUuidSync = () => null;
-  const { computeDifficulty } = await import("../scripts/capture.mjs");
+  const { computeDifficulty } = await import("./build/capture.mjs");
   const combat = (xp) => ({ combatants: [
     { actor: actor("character", { level: 3 }), token: { disposition: 1 } },
     { actor: actor("character", { level: 3 }), token: { disposition: 1 } },
@@ -74,7 +74,7 @@ test("difficulty compares foe XP with the party's budget", async () => {
 });
 
 test("broken concentration is credited to the nearest damage after a failed save", async () => {
-  const { attributeConcentration } = await import("../scripts/summarize.mjs");
+  const { attributeConcentration } = await import("./build/summarize.mjs");
   const caster = { sourceUuid: "Actor.mage", sourceName: "Mage", sourceDisposition: -1 };
   const events = [
     hit(PC, caster, 4, { recvAt: 1000 }),
@@ -92,7 +92,7 @@ test("broken concentration is credited to the nearest damage after a failed save
 });
 
 test("a caster at 0 HP loses concentration to whoever dropped them, even without a save", async () => {
-  const { attributeConcentration } = await import("../scripts/summarize.mjs");
+  const { attributeConcentration } = await import("./build/summarize.mjs");
   const caster = { sourceUuid: "Actor.mage", sourceName: "Mage", sourceDisposition: -1 };
   const events = [
     { kind: "concentrationEnded", ...caster, downed: true, recvAt: 1000 },
@@ -103,7 +103,7 @@ test("a caster at 0 HP loses concentration to whoever dropped them, even without
 });
 
 test("a broken concentration's save and end are told after the attack that caused them", async () => {
-  const { attributeConcentration, narrativeOrder } = await import("../scripts/summarize.mjs");
+  const { attributeConcentration, narrativeOrder } = await import("./build/summarize.mjs");
   const caster = { sourceUuid: "Actor.mage", sourceName: "Mage", sourceDisposition: -1 };
   const events = [
     { id: "save", kind: "concentrationSave", ...caster, success: false, recvAt: 1000, round: 1 },
