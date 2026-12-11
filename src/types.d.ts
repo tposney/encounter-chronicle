@@ -68,32 +68,9 @@ export interface RecordEvent {
   effect?: string;
   outcome?: "hit" | "miss" | "critical" | "success" | "failure";
 }
-export interface Knowledge {
-  name: string;
-  ac?: { atLeast?: number, atMost?: number };
-  saves?: { ability: string, seen: number, succeeded: number }[];
-  resists?: string[];
-  immune?: string[];
-  vulnerable?: string[];
-  uses?: string[];
-  notes?: string[];
-}
 export interface EventsQuery { subject: string, since: "lastTurn" | { round: number, turn: number }, kinds?: RecordKind[], viewer: User.Implementation }
-export interface KnowledgeQuery { subject: string, viewer: User.Implementation, by?: string }
 export interface CombatRecordProvider {
   events?(query: EventsQuery): RecordEvent[];
-  knowledge?(query: KnowledgeQuery): Knowledge | undefined;
-}
-/** What is known of one kind of creature */
-export interface KindRecord {
-  name: string;
-  atLeast?: number;
-  atMost?: number;
-  saves: Record<string, { seen: number, succeeded: number }>;
-  resists: string[];
-  immune: string[];
-  vulnerable: string[];
-  uses: string[];
 }
 /** The parts of midi's API the combat record uses */
 export interface MidiServicesApi {
@@ -176,7 +153,7 @@ declare module "fvtt-types/configuration" {
   interface SettingConfig extends ChronicleSettingConfig {}
   interface FlagConfig {
     Actor: { "encounter-chronicle": { career: Career } };
-    JournalEntry: { "encounter-chronicle": { record: HistoryRecord, knowledge: Record<string, KindRecord> } };
+    JournalEntry: { "encounter-chronicle": { record: HistoryRecord } };
     ChatMessage: { "encounter-chronicle": { recap?: boolean, recordId?: string, sessionRecap?: boolean } };
     ActiveEffect: { dnd5e: { item?: { id?: string, data?: { name?: string } } } };
   }

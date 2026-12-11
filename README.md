@@ -70,7 +70,7 @@ Tests: `npm test` compiles the Foundry-free modules (summarize, capture) to `tes
 ```
 src/chronicle.ts         entry: hook wiring + event routing + API
 src/acRange.ts           the combat record's AC range from hits and misses (pure)
-src/combatRecord.ts      midi's combatRecord provider (the hub's "since my last turn", creature knowledge)
+src/combatRecord.ts      midi's combatRecord provider (the hub's "since my last turn")
 src/capture.ts           event builders (midi cues and facts, conditions, end state, difficulty)
 src/aggregator.ts        GM-side encounter state, dedup, recap, history persist, journal
 src/summarize.ts         pure award engine (events -> summary)
