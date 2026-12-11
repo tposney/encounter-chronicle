@@ -26,10 +26,27 @@ function shouldShowTicker(): boolean {
   return mode === "everyone";
 }
 
+/** A combat the ticker follows: started, with combatants, on the scene being viewed (a combat with no scene: one of its
+ * combatants is on it). A leftover combat (its tokens gone, no scene of its own) shows on every scene otherwise */
+function tickerCombat(): Combat.Implementation | undefined {
+  const viewed = canvas?.scene;
+  return game.combats?.find(combat => {
+    if (!combat.started || !combat.combatants.size) return false;
+    if (combat.scene) return combat.scene === viewed;
+    return combat.combatants.some(c => !!c.token && c.token.parent === viewed);
+  });
+}
+
 function openTicker(): void {
   if (!shouldShowTicker()) return;
   if (!ticker) ticker = new LiveTicker();
   ticker.render(true);
+}
+
+/** Open or close the ticker to match the combats (as the scene, a combat or its combatants change) */
+function syncTicker(): void {
+  if (settings.enabled && tickerCombat()) { if (!ticker?.rendered) openTicker(); }
+  else if (ticker) closeTicker();
 }
 
 function closeTicker(): void {
@@ -126,14 +143,14 @@ Hooks.once("ready", async () => {
   // Recover an in-progress encounter that a reload/crash would otherwise have lost (falls back to a
   // fresh open, or does nothing if there's no combat and nothing to recover).
   if (settings.enabled && isActiveGM()) await recoverOrOpen();
-  if (settings.enabled && game.combat?.started) openTicker();
+  syncTicker();
   // Capture the final state synchronously as the page unloads (localStorage; async writes won't finish).
   window.addEventListener("pagehide", () => flushActiveToLocalStorage());
 });
 
 // Live ticker lifecycle — runs on every client (players see it too in "everyone" mode).
-Hooks.on("combatStart", () => { if (settings.enabled) openTicker(); });
-Hooks.on("deleteCombat", () => closeTicker());
+for (const hook of ["combatStart", "canvasReady", "updateCombat", "deleteCombat", "createCombatant", "deleteCombatant"] as const)
+  Hooks.on(hook, () => syncTicker());
 
 Hooks.once("socketlib.ready", () => {
   // socketlib is a required relationship; guard anyway.
