@@ -50,5 +50,12 @@
         }
       }
     ]
-  }
+  },
+  "url": "https://github.com/tposney/encounter-chronicle",
+  "bugs": "https://github.com/tposney/encounter-chronicle/issues",
+  "readme": "https://github.com/tposney/encounter-chronicle/blob/midi-next/README.md",
+  "changelog": "https://github.com/tposney/encounter-chronicle/blob/midi-next/CHANGELOG.md",
+  "license": "LICENSE",
+  "manifest": "https://github.com/tposney/encounter-chronicle/releases/download/latest-next-beta/module.json",
+  "download": "https://github.com/tposney/encounter-chronicle/releases/download/v{{version}}/encounter-chronicle-v{{version}}.zip"
 }

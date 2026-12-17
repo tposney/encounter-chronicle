@@ -7,11 +7,14 @@
   "scripts": {
     "build": "tsc --noEmit -p . && node tools/build.mjs",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node tools/build-tests.mjs && node --test tests/*.test.mjs"
+    "test": "node tools/build-tests.mjs && node --test tests/*.test.mjs",
+    "release": "node tools/release.mjs",
+    "tag": "git remote get-url origin | grep -q github.com || { echo 'origin is not GitHub'; exit 1; }; git tag -a v$npm_package_version -m \"version $npm_package_version release tag\" && git push origin v$npm_package_version"
   },
   "devDependencies": {
     "esbuild": "^0.24.0",
     "fvtt-types": "14.370.0-beta.20261107215328",
     "typescript": "~5.9.3"
-  }
+  },
+  "license": "MIT"
 }
