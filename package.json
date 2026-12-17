@@ -1,6 +1,6 @@
 {
   "name": "encounter-chronicle",
-  "version": "0.8.0",
+  "version": "14.20.0",
   "description": "Combat recaps, encounter history and career stats for dnd5e / midi-qol",
   "type": "module",
   "private": true,

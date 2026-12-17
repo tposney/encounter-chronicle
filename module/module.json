@@ -2,7 +2,7 @@
   "id": "encounter-chronicle",
   "title": "Encounter Chronicle",
   "description": "Observes what midi-qol reports (its cues and world facts) and posts a combat recap with awards (MVP, biggest hit, killing blows, luck). Keeps a browsable history of past encounters and per-character lifetime career stats. Observe-only, GM-authoritative.",
-  "version": "0.8.0",
+  "version": "14.20.0",
   "compatibility": {
     "minimum": "14",
     "verified": "14.371"

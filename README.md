@@ -1,60 +1,81 @@
 # Encounter Chronicle
 
-Observes what midi-qol reports (its cues and world facts) and posts a **combat recap** with awards
-(MVP, biggest hit, killing blows, luck) when combat ends. Observe-only — it never intercepts or
-alters a roll.
+Combat recaps for [midi-qol](https://github.com/tposney/midi-qol): when a combat ends, a battle report and a recap card
+with awards (MVP, biggest hit, killing blows, luck), a history of past fights, each character's career figures and an
+optional AI-written chronicle. It observes what midi-qol reports (its cues and world facts) and never intercepts or
+changes a roll. Creature knowledge is midi's own, not this module's.
 
-- **System:** dnd5e 6.1+
-- **Required:** socketlib, midi-qol 14.20+ (midi-next: cues and world facts). Branch `master` is the version for
-  midi-qol 14.x, which reads midi's workflow at `midi-qol.RollComplete`.
-- **Foundry:** v14
+Version 14.20.0 is the first release of this line, for midi-qol 14.20.0 (midi-next). Branch `master` is the version for
+earlier midi-qol 14.x, which reads midi's workflow at `midi-qol.RollComplete`.
 
-## Status — Phase 5 (Saves, Conditions & More Awards)
+## Requirements
 
-Recap chat card on combat end, a persistent browsable history of past encounters, per-character
-lifetime career stats, a live ticker, and a broad award set including saves and conditions
-(see `EncounterChronicle-design-2026-06-18.md` for the full design and roadmap).
+- Foundry VTT 14
+- dnd5e 6.1.0 or later
+- midi-qol 14.20.0 or later (its cues and world facts; without them nothing is recorded)
+- socketlib
 
-What works:
-- Records each use from midi's `use.end` cue (`midi-qol.cue` / `midi-qol.cueReceived`): its per-target outcomes
-  give damage applied by type, saves (ability, DC, die), drops to 0 (kills) and returns from 0, and the attack's die.
-- Damage no use applied, death saves, concentration saves and concentration ending come from midi's world facts
-  (`MidiQOL.facts.register`, handled on the active GM); conditions and the combat itself from Foundry's hooks.
-- One encounter per started combat, aggregated by the active GM only.
-- Recap card at `deleteCombat`: MVP, biggest hit, luckiest/unluckiest, killing blows, party-vs-foe damage.
-- **History** (world compendium "Encounter Chronicle History", created on first use): the last N encounters,
-  one journal entry each, with a readable page (recap, then narrative or timeline). Fetched only when
-  opened, unlike world settings and documents, which every client loads. Players have observer access.
-- **Chronicle Browser** (ApplicationV2): list/expand past encounters, re-post to chat, delete, clear all.
-  Players get a read-only view (from the career sheet's History button) with foe names hidden when
-  midi-qol hides them.
-  Open from the module settings menu or `game.modules.get("encounter-chronicle").api.openBrowser()`.
-- **Awards**: MVP, biggest hit, luckiest/unluckiest, whiffer, Damage Sponge (most taken), Medic (most
-  healing), Iron Will / Doomed (saves), Crowd Control (conditions), First Blood, Multikill, plus a top
-  damage-type line and a conditions tally. Party-flavor awards prefer allied actors.
-- **Live combat ticker** (optional): running scoreboard panel during combat (off / GM / everyone).
-- **Optional journal output**: append each recap to a configurable journal entry.
-- **AI narrative** (optional, GM-only, billable): on combat end, turns the event log into a prose battle
-  report added to the chronicle journal. Anthropic (Claude) by default, or local Ollama / custom
-  OpenAI-compatible endpoint. API key is stored per-user (never synced to players).
-- **Career stats** (player characters only): lifetime totals stored on the actor as a flag (portable on
-  export), shown in a party-leaderboard window. Open from the settings menu, the browser footer, or
-  `game.modules.get("encounter-chronicle").api.openCareer()`.
-- **Recap extras**: encounter difficulty (foe XP against the party's dnd5e XP budget), portraits, a
-  damage bar chart, death saves, lost concentration, and the party's spell slots, consumables and
-  reactions. With midi-qol's "Hide NPC names" set, foes' names are hidden on recaps players see.
-- **Award settings**: turn any award off or rename it (settings menu "Recap awards").
-- **Timeline**: each stored encounter keeps a round-by-round event list, shown in the browser.
-- **Export**: history as Markdown or CSV (browser footer), career stats as CSV (career window).
-- **Career highlights**: best hit (with scene and date), nemesis, favourite target, death saves,
-  resources spent.
-- **Narrate dialog**: pick the tone per request, add a GM note, and see an estimated token count
-  before generating. The brief includes the scene name and the text of a journal linked to the scene.
-  An optional fallback model is tried once if a request fails.
-- **Session recap without AI** lists highlights (biggest hit, most kills and MVPs, luckiest, toughest
-  fight, fallen) above the encounter list.
-- Settings: enable, recap visibility (none/GM/everyone), minimum rounds, history size, journal output,
-  MVP scoring weights.
+## Installation
+
+In Foundry, *Install Module* and paste the module's manifest URL.
+
+## What it does
+
+- **Recording**: one encounter per started combat, gathered by the active GM only. Each use is recorded from midi's
+  `use.end` cue (damage applied by type, saves, drops to 0 and returns from 0, the attack's die); damage outside a use,
+  death saves, concentration saves and concentration ending come from midi's world facts; conditions and the combat
+  itself from Foundry's hooks. It is also midi's `combatRecord` provider (what midi's hub shows as "since my last
+  turn").
+- **Battle report** (setting: off / GM / everyone; default everyone): a window opened when combat ends (for fights long
+  enough for a recap) with the outcome, the MVP, the awards as cards, a damage chart, the AI chronicle once written,
+  and the timeline. It can be opened again from a recap card or the history browser.
+- **Recap card** in chat (setting: none / GM / everyone; skipped below a minimum number of rounds): MVP, awards,
+  party-vs-foe damage, encounter difficulty (foe XP against the party's dnd5e XP budget), death saves, lost
+  concentration, and the party's spell slots, consumables and reactions used. With midi-qol's "Hide NPC names" set,
+  foes' names are hidden on what players see.
+- **Awards**: MVP (weights for damage, kills, saves and healing are settings), biggest hit, luckiest/unluckiest,
+  Wild Swings, Damage Sponge, Medic, Iron Will / Doomed, Crowd Control, Spellbreaker, First Blood, Multikill, a top
+  damage type and a conditions tally. Any award can be turned off or renamed (settings menu "Recap awards").
+- **History** (world compendium "Encounter Chronicle History", created on first use; players have observer access):
+  the last N encounters (default 50), one journal entry each with the recap, the chronicle and the round-by-round
+  timeline.
+- **Chronicle browser** (settings menu, or `api.openBrowser()`): list and expand past encounters, re-post to chat,
+  open the battle report, narrate, delete, export the history as Markdown or CSV, and a "Previously on…" session recap
+  of the fights since the last one (AI prose when configured, otherwise a digest of highlights). Players get a
+  read-only view from the career sheet.
+- **Career stats** (player characters; the setting chooses player-owned or all): lifetime totals stored as a flag on
+  the sidebar actor (so they travel with an export), with highlights (best hit, nemesis, favourite target, death
+  saves, resources spent), shown in a leaderboard window (settings menu, a
+  header button on player-owned actor sheets, or `api.openCareer()`), exported as CSV.
+- **Live ticker** (off / GM / everyone): a running scoreboard while a started combat has combatants on the viewed
+  scene.
+- **Journal** (optional): each fight gets a page in a named journal entry linking to its history entry, and session
+  recaps are added there too.
+
+## AI chronicle (optional)
+
+Off by default. When **AI narrative recap** is on, the active GM's client sends the encounter's event log (plus the
+scene's name and the start of its linked journal's text) to the configured provider when combat ends, and stores the
+prose on the encounter's history entry. Requests are made from the GM's browser and may be billed by the provider.
+
+- **AI provider**: Anthropic (Claude; the default, `https://api.anthropic.com/v1/messages`), Ollama (local; the
+  endpoint is its base URL, default `http://localhost:11434`), or Custom (the full URL of an OpenAI-compatible chat
+  completions endpoint, such as OpenRouter or a local server).
+- **AI model**: the model id (default `claude-sonnet-5`), and an optional **Fallback AI model** tried once if a request
+  fails.
+- **AI API key**: required for Anthropic, sent as a bearer token to a custom endpoint when set, not used for Ollama.
+  It is a client setting: it stays in the browser it is entered in and is never sent to players, so set it in the
+  browser of the GM who runs the game.
+- **Narrative tone** (heroic, gritty, dramatic, comedic) and **Narrative length** (words, default 150).
+- **Turn off model reasoning (OpenRouter)**: for an openrouter.ai endpoint, ask the model not to reason first
+  (reasoning is billed and can cut the narrative short).
+
+A GM can also narrate (or rewrite) a stored encounter even when the automatic recap is off: from the browser, whose
+dialog picks the tone, takes a note to weave in and shows an estimated token count before sending, or from the battle
+report.
+
+More on midi-next's companion modules: the
+[midi-qol wiki](https://github.com/tposney/midi-qol/wiki/midi-next-Companion-Modules).
 
 ## Build
 
@@ -73,6 +94,8 @@ src/acRange.ts           the combat record's AC range from hits and misses (pure
 src/combatRecord.ts      midi's combatRecord provider (the hub's "since my last turn")
 src/capture.ts           event builders (midi cues and facts, conditions, end state, difficulty)
 src/aggregator.ts        GM-side encounter state, dedup, recap, history persist, journal
+src/BattleReport.ts      ApplicationV2 battle report
+src/report.ts            battle report messages between clients
 src/summarize.ts         pure award engine (events -> summary)
 src/history.ts           history compendium (one journal entry per encounter)
 src/journal.ts           campaign chronicle journal (shared page append)
